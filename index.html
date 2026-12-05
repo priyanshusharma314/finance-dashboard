@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#171716" />
+    <title>Dhan Daily — financial command center</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/src/command.css" />
+  </head>
+  <body>
+    <div class="grain"></div>
+    <main class="app-shell">
+      <nav class="sidebar">
+        <a class="brand" href="#"><span class="brand-mark">▦</span><span>DHAN<span class="brand-light">KIT</span></span></a>
+        <button class="command-search" id="searchBtn">⌕ &nbsp; Search everything <kbd>⌘</kbd><kbd>K</kbd></button>
+        <div class="nav-links">
+          <button class="nav-link active" data-view="Overview"><span>⌂</span> Home</button>
+          <button class="nav-link" data-view="Cash & cards"><span>◷</span> Recent</button>
+          <button class="nav-link" data-view="Investments"><span>☆</span> Investments</button>
+          <p class="nav-heading">MONEY</p>
+          <button class="nav-link" data-view="Spending"><span>₹</span> Spending <b>12</b></button>
+          <button class="nav-link" data-view="Cash & cards"><span>▣</span> Accounts <b>05</b></button>
+          <button class="nav-link" data-view="Budgets"><span>◴</span> Budgets <b>03</b></button>
+        </div>
+        <div class="sidebar-bottom">
+          <button class="email-rail" id="emailSettingsBtn">✉ &nbsp; <span><b>DAILY DIGEST</b><small>07:30 AM · ON</small></span></button>
+          <button class="nav-link" id="settingsBtn"><span>⚙</span> Settings</button>
+        </div>
+      </nav>
+
+      <section class="content">
+        <header>
+          <div class="header-crumb"><b>DASHBOARD</b><i></i><span>⌘ K search</span><span>⌘ O open a file</span></div>
+          <div class="header-actions">
+            <button class="icon-button" id="themeBtn" aria-label="Toggle theme">☼</button>
+            <button class="status-pill">● LOCAL</button>
+            <button class="button secondary" id="reportBtn">✉ Daily mail</button>
+          </div>
+        </header>
+
+        <section class="hero-card">
+          <div class="hero-glow"></div>
+          <div class="hero-copy"><p class="eyebrow"><i></i> PRIVATE FINANCIAL PULSE</p><h2>EVERY RUPEE.<br/>EVERYWHERE.</h2><p class="trend up">₹24,86,420 <span>net worth · ↑ ₹38,640 this month</span></p><button class="button primary" id="refreshBtn">↻ Refresh data</button></div>
+          <div class="hero-breakdown"><div><span>Assets</span><strong id="assets">₹27.16L</strong></div><div><span>Liabilities</span><strong id="liabilities">−₹2.30L</strong></div></div>
+          <svg class="hero-chart" viewBox="0 0 490 125" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bdf7b2" stop-opacity=".38"/><stop offset="1" stop-color="#bdf7b2" stop-opacity="0"/></linearGradient></defs><path d="M0 109 C30 110 30 87 66 93 S109 88 125 76 S160 79 178 61 S209 75 232 59 S267 53 284 65 S319 38 343 44 S372 28 400 39 S441 22 490 7 L490 125 L0 125Z" fill="url(#fill)"/><path d="M0 109 C30 110 30 87 66 93 S109 88 125 76 S160 79 178 61 S209 75 232 59 S267 53 284 65 S319 38 343 44 S372 28 400 39 S441 22 490 7" fill="none" stroke="#bdf7b2" stroke-width="2.5"/></svg>
+        </section>
+
+        <section class="metrics-grid">
+          <article class="metric-card"><div class="metric-icon mint">₹</div><div><p>Available cash</p><h3 id="cashValue">₹3,42,800</h3><small>Across 3 accounts</small></div></article>
+          <article class="metric-card"><div class="metric-icon peach">⌁</div><div><p>Card balance</p><h3 id="cardValue">₹2,29,900</h3><small class="warning">Due ₹48,250 in 6 days</small></div></article>
+          <article class="metric-card"><div class="metric-icon lavender">↗</div><div><p>MF returns</p><h3>₹1,64,120</h3><small class="positive">+14.8% overall</small></div></article>
+        </section>
+
+        <section class="dashboard-grid">
+          <article class="panel portfolio-panel"><div class="panel-head"><div><p class="eyebrow">INVESTMENTS</p><h2>Mutual funds</h2></div><button class="text-button">View portfolio →</button></div><div class="portfolio-total"><strong>₹21,96,800</strong><span class="positive">↑ 1.8% today</span></div><div class="allocation"><span class="a1"></span><span class="a2"></span><span class="a3"></span><span class="a4"></span></div><div class="allocation-legend"><span><i class="dot a1"></i>Equity <b>68%</b></span><span><i class="dot a2"></i>Hybrid <b>18%</b></span><span><i class="dot a3"></i>Debt <b>10%</b></span><span><i class="dot a4"></i>Gold <b>4%</b></span></div><div class="fund-row"><div class="fund-name"><span class="fund-badge">P</span><span>Parag Parikh Flexi Cap<small>Direct · Growth</small></span></div><div><b>₹7,84,400</b><small class="positive">+18.2%</small></div></div><div class="fund-row"><div class="fund-name"><span class="fund-badge blue">U</span><span>UTI Nifty 50 Index<small>Direct · Growth</small></span></div><div><b>₹5,21,600</b><small class="positive">+12.4%</small></div></div></article>
+          <article class="panel spending-panel"><div class="panel-head"><div><p class="eyebrow">DECEMBER SPEND</p><h2>₹48,620 <span>of ₹75,000</span></h2></div><button class="text-button">Details →</button></div><div class="budget"><div class="budget-fill"></div></div><div class="spend-chart" id="spendChart"></div><div class="category-list"><div><span><i class="cat food">⌂</i> Food & dining</span><b>₹12,480</b></div><div><span><i class="cat travel">⌁</i> Travel</span><b>₹8,920</b></div><div><span><i class="cat shopping">◇</i> Shopping</span><b>₹7,640</b></div></div></article>
+          <article class="panel accounts-panel"><div class="panel-head"><div><p class="eyebrow">ACCOUNTS</p><h2>Cash & credit</h2></div><button class="text-button" id="connectBtn">+ Connect</button></div><div id="accountsList"></div></article>
+          <article class="panel activity-panel"><div class="panel-head"><div><p class="eyebrow">RECENT ACTIVITY</p><h2>Latest transactions</h2></div><button class="text-button">All activity →</button></div><div id="transactionsList"></div></article>
+        </section>
+      </section>
+    </main>
+
+    <dialog id="connectDialog"><div class="modal"><button class="close" data-close>×</button><p class="eyebrow">SECURE DATA CONNECTION</p><h2>Bring your accounts together</h2><p class="modal-copy">Choose an approved source. This dashboard never asks for or stores your bank password, PIN, or OTP.</p><button class="connector" id="aaConnectBtn"><span class="connector-icon">AA</span><span><b>Account Aggregator</b><small>Consent-based bank & card data</small></span><em>Connect →</em></button><button class="connector" id="importBtn"><span class="connector-icon cas">↓</span><span><b>Import a statement</b><small>CSV from bank/card or MFCentral CAS</small></span><em>Choose file →</em></button><input type="file" id="fileInput" accept=".csv,.json" hidden /><p class="fine-print">Production setup requires a regulated Financial Information User or an authorised provider partner. Start safely with statement imports.</p></div></dialog>
+    <dialog id="aaDialog"><div class="modal"><button class="close" data-close>×</button><p class="eyebrow">ACCOUNT AGGREGATOR</p><h2>Provider connection needed</h2><p class="modal-copy">Your dashboard is ready for an Account Aggregator consent flow, but it has not yet been connected to a regulated AA/FIU provider. That provider securely opens the bank-selection and consent screen.</p><div class="connector"><span class="connector-icon">1</span><span><b>Choose a provider</b><small>Use an authorised AA/FIU integration partner.</small></span></div><div class="connector"><span class="connector-icon">2</span><span><b>Add server credentials</b><small>Keep provider keys in server secrets only.</small></span></div><div class="connector"><span class="connector-icon">3</span><span><b>Launch consent</b><small>Only then can your bank/card data sync.</small></span></div><button class="button primary full" id="useImportBtn">Use statement import for now</button><p class="fine-print">No bank password, PIN, CVV, or OTP should ever be entered into this dashboard.</p></div></dialog>
+    <dialog id="emailDialog"><div class="modal"><button class="close" data-close>×</button><p class="eyebrow">YOUR DAILY FINANCIAL DIGEST</p><h2>Arrive before the day begins.</h2><p class="modal-copy">A concise net-worth, cash, card-due, investment, and spending recap after data refresh completes.</p><label class="field-label">DELIVERY TIME<select id="digestTime"><option>07:30 AM IST</option><option>08:00 AM IST</option></select></label><label class="field-label">EMAIL ADDRESS<input id="digestEmail" type="email" placeholder="you@example.com" /></label><button class="button primary full" id="saveDigestBtn">Save daily digest</button><p class="fine-print">Delivery is only activated after you configure a server-side email provider API key.</p></div></dialog>
+    <div class="toast" id="toast" role="status"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
