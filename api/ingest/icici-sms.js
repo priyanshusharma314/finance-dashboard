@@ -10,8 +10,26 @@ function constantTimeEqual(left, right) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+// Ordered most-specific first. Each captures the counterparty name from a known ICICI alert shape.
+const merchantPatterns = [
+  /;\s*([^.;]+?)\s+credited\b/i,                                   // "...debited for Rs 500; ZOMATO credited."
+  /\bfrom\s+([^.;]+?)(?:\s+(?:on|ref|upi|avl|bal)\b|[.;]|$)/i,     // "...credited with Rs 500 on 05-Dec from RAHUL."
+  /\bInfo[:\s]+([^.;]+)/i,                                         // "...Info NEFT-XXXX-ACME CORP."
+  /\b(?:at|towards|to)\s+([^.;]+?)(?:\s+(?:on|ref|avl|bal)\b|[.;]|$)/i
+];
+const notAMerchant = /^(?:your\s+)?(?:a\/?c|acct|account|card)\b/i;
+
+function findMerchant(message) {
+  for (const pattern of merchantPatterns) {
+    const name = message.match(pattern)?.[1]?.trim();
+    if (name && !notAMerchant.test(name)) return name.slice(0, 80);
+  }
+  return 'ICICI transaction';
+}
+
 function parseIciciAlert(rawMessage) {
   const message = rawMessage.replace(/\s+/g, ' ').trim();
+  if (!/\bicici\b/i.test(message)) throw new Error('Not an ICICI transaction message.');
   if (forbidden.test(message)) throw new Error('Sensitive or non-transaction message rejected.');
 
   const direction = /\bdebited\b/i.test(message) ? 'debit' : /\bcredited\b/i.test(message) ? 'credit' : null;
@@ -22,22 +40,22 @@ function parseIciciAlert(rawMessage) {
   if (!Number.isSafeInteger(paise) || paise <= 0) throw new Error('Invalid transaction amount.');
 
   const accountMatch = message.match(/(?:a\/?c|acct|account)\s*(?:no\.?|ending|xx|x)?\s*([xX*]{0,4}\d{2,4})/i);
-  const merchantMatch = message.match(/(?:at|to|towards|via)\s+([^.;]+?)(?:\s+(?:on|ref|avl|bal)\b|[.;]|$)/i);
   return {
     id: crypto.createHash('sha256').update(message).digest('hex'),
     source: 'icici-sms',
     kind: direction,
     amountPaise: paise,
     accountHint: accountMatch?.[1] ?? null,
-    merchant: merchantMatch?.[1]?.trim().slice(0, 80) ?? 'ICICI transaction',
+    merchant: findMerchant(message),
     receivedAt: new Date().toISOString(),
     // Raw SMS is intentionally not stored. It can contain more data than the dashboard needs.
   };
 }
 
 async function redis(command) {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  // Vercel's Upstash integration injects KV_REST_API_*; a direct Upstash setup uses UPSTASH_REDIS_REST_*.
+  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
   if (!url || !token) throw new Error('Storage is not configured.');
   const response = await fetch(url, {
     method: 'POST',
