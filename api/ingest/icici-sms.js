@@ -53,7 +53,7 @@ export default async function handler(request, response) {
   if (!constantTimeEqual(request.headers['x-ingest-token'], process.env.INGEST_TOKEN)) return response.status(401).json({ error: 'Unauthorised' });
 
   try {
-    const rawMessage = String(request.body?.rawMessage ?? '');
+    const rawMessage = String(request.body?.sms_text ?? '');
     if (rawMessage.length < 20 || rawMessage.length > 1000) throw new Error('Invalid message size.');
     const transaction = parseIciciAlert(rawMessage);
     const seenKey = `dhan:seen:${transaction.id}`;
