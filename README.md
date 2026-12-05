@@ -13,9 +13,11 @@ npm run dev
 
 The dashboard includes an email-preferences flow and a server-side worker at `server/daily-digest.mjs`. Schedule it for **07:30 Asia/Kolkata** (02:00 UTC) after data refresh. Set `RESEND_API_KEY`, `DIGEST_TO`, and `DIGEST_FROM` only as server secrets, then invoke the worker through an authenticated API route. The included `vercel.json` records the intended daily schedule; mail credentials and financial data are never shipped to the browser.
 
-## Vercel deployment and ICICI SMS ingestion
+## Vercel deployment and bank SMS ingestion (ICICI, HDFC)
 
-This repository includes Vercel Functions at `api/`. They are server-only and deliberately do not retain raw SMS text. The ICICI endpoint accepts only `POST /api/ingest/icici-sms` with `X-Ingest-Token`; it rejects OTP/PIN/password messages, checks a debit/credit alert format, deduplicates alerts, and stores a minimised transaction record.
+This repository includes Vercel Functions at `api/`. They are server-only and deliberately do not retain raw SMS text. `POST /api/ingest/sms` (with `X-Ingest-Token` and a JSON body `{ "sms_text": "..." }`) accepts ICICI and HDFC alerts and detects the bank from the message. `/api/ingest/icici-sms` is kept as an alias for the original Shortcut. The parser (`lib/sms-parser.js`) rejects OTP/PIN/password messages, requires a debit/credit alert format, deduplicates alerts, and stores a minimised record (bank, direction, amount, account last digits, merchant, available balance when the SMS includes it).
+
+HDFC "PAYMENT ALERT! … deducted … UMRN" mandate notices are ignored on purpose: each one repeats an "INR X debited … Info: ACH D-" alert for the same money, so counting both would double spending.
 
 ### One-time deployment checklist
 
@@ -25,7 +27,8 @@ This repository includes Vercel Functions at `api/`. They are server-only and de
    - `CRON_SECRET` — a different long random value used only by Vercel Cron
    - `RESEND_API_KEY`, `DIGEST_FROM`, `DIGEST_TO` — required for daily email
 3. Deploy, then open `/api/health` at your deployed domain. It must return `{ "ok": true }`.
-4. In the iPhone Shortcut, use `https://YOUR-DOMAIN/api/ingest/icici-sms` and set the `X-Ingest-Token` request header to the exact `INGEST_TOKEN` value.
+4. In the iPhone Shortcut, use `https://YOUR-DOMAIN/api/ingest/sms` and set the `X-Ingest-Token` request header to the exact `INGEST_TOKEN` value.
+5. Create one Message automation per phrase so only transaction SMS leave the phone (never OTPs): ICICI — `debited`, `credited`; HDFC — `Sent Rs`, `debited from HDFC Bank`, `credited to HDFC Bank`.
 
 Never put Upstash, Resend, or cron credentials inside the iPhone Shortcut or browser code. After changing a Vercel environment variable, redeploy before testing.
 
