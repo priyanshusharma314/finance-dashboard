@@ -30,11 +30,22 @@ HDFC "PAYMENT ALERT! … deducted … UMRN" mandate notices are ignored on purpo
 4. In the iPhone Shortcut, use `https://YOUR-DOMAIN/api/ingest/sms` and set the `X-Ingest-Token` request header to the exact `INGEST_TOKEN` value.
 5. Create one Message automation per phrase so only transaction SMS leave the phone (never OTPs): ICICI — `debited`, `credited`; HDFC — `Sent Rs`, `debited from HDFC Bank`, `credited to HDFC Bank`.
 
+### Dashboard login
+
+The dashboard shows real data only after sign-in. Add two more environment variables in Vercel (Production), then redeploy:
+
+- `DASHBOARD_PASSWORD` — at least 12 characters; a fresh passphrase, not one used anywhere else
+- `SESSION_SECRET` — at least 32 random characters (`openssl rand -hex 32`); signs the login cookie
+
+A successful sign-in sets an HttpOnly, Secure, SameSite=Strict cookie valid for 30 days. Wrong passwords are limited to 5 per IP per 15 minutes and 30 overall per hour. To sign out every device, change `SESSION_SECRET` and redeploy.
+
+`GET /api/dashboard` returns the summary (IST month, per-account latest balance, daily spend, top merchants, recent transactions) and answers 401 without a valid session. The same summary feeds the daily email.
+
 Never put Upstash, Resend, or cron credentials inside the iPhone Shortcut or browser code. After changing a Vercel environment variable, redeploy before testing.
 
 ## Safe integration architecture
 
-This UI is deliberately populated with illustrative data. It does **not** collect bank passwords, PINs, card CVVs, or OTPs.
+The dashboard shows only what the SMS alerts provide; mutual funds and credit cards are not connected yet. It does **not** collect bank passwords, PINs, card CVVs, or OTPs.
 
 1. **Banks and credit cards:** Use a regulated, consent-based Account Aggregator (AA) relationship through an authorised Financial Information User / provider partner. A production backend should store only encrypted, scoped consent/session references, normalize returned data, and refresh on the consent schedule. The RBI AA direction explicitly prohibits AAs from requesting or storing customer credentials.
 2. **Mutual funds:** Start with a user-exported MFCentral consolidated account statement (CAS), or the CAMS/KFintech CAS facility. Normalize folio, scheme, units, NAV, and transaction rows in the backend. MFCentral is a collaborative service from CAMS and KFintech and provides portfolio/CAS access across folios.

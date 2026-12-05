@@ -1,25 +1,12 @@
 import crypto from 'node:crypto';
 import { parseBankAlert } from '../../lib/sms-parser.js';
+import { redis } from '../../lib/redis.js';
 
 function constantTimeEqual(left, right) {
   if (!left || !right) return false;
   const a = Buffer.from(left);
   const b = Buffer.from(right);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
-}
-
-async function redis(command) {
-  // Vercel's Upstash integration injects KV_REST_API_*; a direct Upstash setup uses UPSTASH_REDIS_REST_*.
-  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
-  if (!url || !token) throw new Error('Storage is not configured.');
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(command)
-  });
-  if (!response.ok) throw new Error('Storage request failed.');
-  return response.json();
 }
 
 // POST /api/ingest/sms — accepts ICICI and HDFC alerts; the bank is detected from the message.
