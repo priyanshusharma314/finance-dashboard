@@ -147,6 +147,7 @@ function cardLimitLine(a, cards = []) {
   const limit = c.limitPaise !== null ? `Limit ${moneyRound(c.limitPaise)}${all}${c.availablePaise !== null ? ` · ${moneyRound(c.availablePaise)} available` : ''}` : 'Limit not set (CARD_LIMITS)';
   const owed = c.owedPaise === null ? 'Owed unknown: no bill payment seen yet'
     : c.basis === 'alert' ? `Owed: from the ${shortDate(c.asOf)} alert, with later spends and payments netted`
+    : c.basis === 'statement' ? `Owed: ${moneyRound(c.statement.totalDuePaise)} due on the ${c.statement.month ?? ''} statement (${shortDate(c.statement.at)})${c.paidPaise ? ` − ${moneyRound(c.paidPaise)} paid` : ''} + spends since${c.statement.dueDate && c.statement.totalDuePaise > c.paidPaise ? ` · pay by ${shortDate(`${c.statement.dueDate}T12:00:00+05:30`)}` : ''}`
     : `Owed: card spends since ${shortDate(c.since)} − ${moneyRound(c.paidPaise)} paid${c.lastPaymentAt ? ` (last ${shortDate(c.lastPaymentAt)})` : ''}`;
   const unassigned = c === cards[0] && c.unassignedPaise ? `<small>${esc(moneyRound(c.unassignedPaise))} of card payments (e.g. CRED) couldn't be matched to a card</small>` : '';
   return `<small>${esc(limit)}</small><small>${esc(owed)}</small>${unassigned}`;

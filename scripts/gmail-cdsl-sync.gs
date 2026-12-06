@@ -21,6 +21,7 @@
  *        CAS_QUERY   optional Gmail search for the CAS emails, if CAS_QUERY below doesn't find them
  *                    (run listCasEmails to check)
  *        CARD_QUERY  optional Gmail search for credit card alerts (run listCardEmails to check)
+ *        CARD_STATEMENT_QUERY  optional Gmail search for SBI Card's monthly statement emails
  *   2. Run setup() once and approve the permissions. It processes your past emails (in batches)
  *      and schedules syncAll() to run every hour.
  */
@@ -38,6 +39,9 @@ const CAS_FIRST_RUN = 'newer_than:1y'; // the latest CAS is the one that counts;
 // and skips other emails the search happens to match. Override with the CARD_QUERY property.
 const CARD_QUERY = '{"spent on your SBI Credit Card ending" subject:"spent on credit card"}';
 const CARD_FIRST_RUN = 'newer_than:6m';
+// SBI Card's monthly statement email: its total amount due resets what the dashboard says you owe.
+// Override with the CARD_STATEMENT_QUERY property.
+const CARD_STATEMENT_QUERY = 'subject:"Monthly Statement" "SBI Credit Card ending with"';
 const MAX_CARD_EMAILS_PER_RUN = 100;
 
 function setup() {
@@ -184,10 +188,17 @@ function syncCasEmails(props, base, token) {
   ].filter(Boolean).join('\n'));
 }
 
-// Credit card spend alerts (SBI Card, Axis). Each becomes one spending transaction on the dashboard.
+// Credit card spend alerts (SBI Card, Axis), each one spending transaction on the dashboard, and SBI
+// Card's monthly statement emails, whose amount due resets what you owe on the card.
 function syncCardEmails(props, base, token) {
-  const query = props.getProperty('CARD_QUERY') || CARD_QUERY;
-  const emails = newEmails(props.getProperty('LAST_CARD_MS') ? query : `${query} ${CARD_FIRST_RUN}`, props, 'LAST_CARD_MS');
+  sendCardEmails(props, base, token, props.getProperty('CARD_QUERY') || CARD_QUERY, 'LAST_CARD_MS', (n, added, duplicates, skipped) =>
+    `Sent ${n} credit card email(s): ${added} new spend(s), ${duplicates} already recorded, ${skipped} not a spend alert.`);
+  sendCardEmails(props, base, token, props.getProperty('CARD_STATEMENT_QUERY') || CARD_STATEMENT_QUERY, 'LAST_CARD_STATEMENT_MS', (n, added, duplicates, skipped) =>
+    `Sent ${n} card statement email(s): ${added} new, ${duplicates} already recorded${skipped ? `, ${skipped} the dashboard couldn't read (run showCardStatementText)` : ''}.`);
+}
+
+function sendCardEmails(props, base, token, query, property, describe) {
+  const emails = newEmails(props.getProperty(property) ? query : `${query} ${CARD_FIRST_RUN}`, props, property);
   const batch = emails.slice(0, MAX_CARD_EMAILS_PER_RUN);
   let added = 0;
   let duplicates = 0;
@@ -200,13 +211,13 @@ function syncCardEmails(props, base, token) {
     const status = response.getResponseCode();
     if (status === 201) added += 1;
     else if (status === 200) duplicates += 1;
-    else if (status === 422) skipped += 1; // not a spend alert (e.g. a payment received notice)
+    else if (status === 422) skipped += 1; // not something the dashboard reads (e.g. a payment received notice)
     else throw new Error(`Dashboard answered ${status}: ${response.getContentText().slice(0, 200)}`); // retried next run
-    props.setProperty('LAST_CARD_MS', String(message.getDate().getTime()));
+    props.setProperty(property, String(message.getDate().getTime()));
   }
   if (!batch.length) return;
   const left = emails.length - batch.length;
-  console.log(`Sent ${batch.length} credit card email(s): ${added} new spend(s), ${duplicates} already recorded, ${skipped} not a spend alert.${left ? ` ${left} more left for the next run.` : ''}`);
+  console.log(`${describe(batch.length, added, duplicates, skipped)}${left ? ` ${left} more left for the next run.` : ''}`);
 }
 
 function post(base, token, path, body) {
@@ -359,6 +370,7 @@ function listCasEmails() {
 /** Optional: send the last 6 months of credit card alerts again. Ones already recorded are ignored. */
 function resetCards() {
   PropertiesService.getScriptProperties().deleteProperty('LAST_CARD_MS');
+  PropertiesService.getScriptProperties().deleteProperty('LAST_CARD_STATEMENT_MS');
 }
 
 /** Check which emails the credit card search finds (date, sender, subject), without sending anything. */
@@ -374,13 +386,21 @@ function listCardEmails() {
 
 /** Troubleshooting: logs the text the dashboard gets from the newest card alert, around "Limit". Sends nothing. */
 function showCardText() {
-  const query = PropertiesService.getScriptProperties().getProperty('CARD_QUERY') || CARD_QUERY;
+  showNewestText(PropertiesService.getScriptProperties().getProperty('CARD_QUERY') || CARD_QUERY, /Limit/i);
+}
+
+/** Troubleshooting: logs the text the dashboard gets from the newest SBI Card statement email, around "amount due". Sends nothing. */
+function showCardStatementText() {
+  showNewestText(PropertiesService.getScriptProperties().getProperty('CARD_STATEMENT_QUERY') || CARD_STATEMENT_QUERY, /amount due/i);
+}
+
+function showNewestText(query, near) {
   const thread = GmailApp.search(`${query} ${CARD_FIRST_RUN}`, 0, 1)[0];
   if (!thread) return console.log(`No emails match: ${query}`);
   const message = thread.getMessages().pop();
   const text = `${message.getSubject()}\n${message.getPlainBody()}`.replace(/\s+/g, ' ');
-  const at = text.search(/Limit/i);
-  console.log(`${message.getDate()}\n${at < 0 ? 'No "Limit" in the text. Start of the text:\n' + text.slice(0, 600) : text.slice(Math.max(0, at - 200), at + 300)}`);
+  const at = text.search(near);
+  console.log(`${message.getDate()}\n${at < 0 ? `Nothing like ${near} in the text. Start of the text:\n${text.slice(0, 600)}` : text.slice(Math.max(0, at - 200), at + 300)}`);
 }
 
 /** Optional: send every bank statement again (e.g. after adding a statement password). Re-sent statements replace the stored copy. */

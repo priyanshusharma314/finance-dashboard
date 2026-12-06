@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { parseBankAlert } from '../../lib/sms-parser.js';
-import { parseCardAlert } from '../../lib/card-alerts.js';
+import { parseCardAlert, parseCardStatement } from '../../lib/card-alerts.js';
 import { redis } from '../../lib/redis.js';
 
 function constantTimeEqual(left, right) {
@@ -23,7 +23,8 @@ async function fillLimits(transaction) {
 
 // POST /api/ingest/sms — accepts ICICI and HDFC alerts; the bank is detected from the message.
 //   { sms_text }                    an SMS forwarded by the iPhone Shortcut
-//   { email_text, received_at }     a credit card spend alert email (SBI Card, Axis) from the Gmail script
+//   { email_text, received_at }     a credit card spend alert email (SBI Card, Axis) or SBI Card's monthly
+//                                   statement email (amounts due only; kept in dhan:card:statements)
 // The newest 3000 transactions are kept.
 export default async function handler(request, response) {
   if (request.method !== 'POST') return response.status(405).json({ error: 'Method not allowed' });
@@ -35,7 +36,13 @@ export default async function handler(request, response) {
     if (email !== undefined) {
       const text = String(email);
       if (text.length < 20 || text.length > 20000) throw new Error('Invalid email size.');
-      transaction = parseCardAlert(text, String(request.body?.received_at ?? new Date().toISOString()));
+      const receivedAt = String(request.body?.received_at ?? new Date().toISOString());
+      const statement = parseCardStatement(text, receivedAt);
+      if (statement) {
+        const added = Number((await redis(['HSETNX', 'dhan:card:statements', statement.id, JSON.stringify(statement)])).result) === 1;
+        return response.status(added ? 201 : 200).json({ ok: true, statement: true, ...(added ? {} : { duplicate: true }) });
+      }
+      transaction = parseCardAlert(text, receivedAt);
     } else {
       const rawMessage = String(request.body?.sms_text ?? '');
       if (rawMessage.length < 20 || rawMessage.length > 1000) throw new Error('Invalid message size.');
