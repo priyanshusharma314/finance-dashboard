@@ -23,7 +23,12 @@ function when(iso) {
   if (day === yesterday) return `Yesterday, ${time}`;
   return `${new Date(iso).toLocaleDateString('en-IN', { timeZone: IST, day: 'numeric', month: 'short' })}, ${time}`;
 }
-const shortDate = (iso) => new Date(iso).toLocaleDateString('en-IN', { timeZone: IST, day: 'numeric', month: 'short' });
+const yearOf = (date) => date.toLocaleDateString('en-IN', { timeZone: IST, year: 'numeric' });
+// "31 Dec", or "31 Dec 2025" when it isn't this year.
+const shortDate = (iso) => {
+  const date = new Date(iso);
+  return date.toLocaleDateString('en-IN', { timeZone: IST, day: 'numeric', month: 'short', ...(yearOf(date) !== yearOf(new Date()) ? { year: 'numeric' } : {}) });
+};
 const accountName = (a) => `${a.bank}${a.accountHint ? ` ••${a.accountHint}` : ''}`;
 const empty = (text) => `<p class="empty">${esc(text)}</p>`;
 
@@ -119,7 +124,7 @@ function balanceBasis(a) {
   return a.balanceSource === 'statement' ? `statement to ${shortDate(a.balanceAt)}${since}` : `SMS balance, ${when(a.balanceAt)}${since}`;
 }
 
-// "Limit ₹4,11,000 · ₹3,87,322 available (30 Nov)" / "Limit ₹1,50,000 · ₹4,200 spent since the 2 Nov bill payment"
+// "Limit ₹2,50,000 · ₹2,10,000 available · ₹40,000 used (30 Nov)" / "Limit ₹1,00,000 · ₹4,200 spent since the 2 Nov bill payment"
 function cardLimitLine(a, cards = []) {
   const c = cards.find((x) => x.issuer === a.bank);
   if (!c) return '';
