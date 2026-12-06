@@ -272,6 +272,7 @@ function renderPaidFrom(data) {
 
 // This month's spending by category, with Investments and Transfers shown apart.
 let sorting = false; // the AI is sorting new merchants right now
+const PAUSE_TEXT = { limit: 'Gemini free-tier limit reached', key: 'Gemini rejected the API key', busy: "Gemini didn't respond", reply: "Gemini's reply couldn't be read", request: 'Gemini rejected the request' };
 function renderCategories(data, animate = animateNext) {
   const c = data.categories ?? { spending: [], apart: [], pending: 0, ai: false };
   $('#categoryMonth').textContent = data.monthLabel;
@@ -293,7 +294,8 @@ function renderCategories(data, animate = animateNext) {
   const plural = (n) => `${n} merchant${n === 1 ? '' : 's'}`;
   let note;
   if (sorting) note = `<span class="category-note busy"><span class="spark" aria-hidden="true">✦</span>Sorting ${plural(c.pending)} with AI…</span>`;
-  else if (c.pending && c.ai) note = `<span class="category-note"><span class="spark" aria-hidden="true">✦</span>${plural(c.pending)} left in Other for now; AI will try again later</span>`;
+  else if (c.pending && c.ai && c.aiPaused) note = `<span class="category-note"><span class="spark" aria-hidden="true">✦</span>${plural(c.pending)} left in Other · ${PAUSE_TEXT[c.aiPaused.reason] ?? PAUSE_TEXT.busy}, AI tries again in ${c.aiPaused.minutes} min</span>`;
+  else if (c.pending && c.ai) note = `<span class="category-note"><span class="spark" aria-hidden="true">✦</span>${plural(c.pending)} left in Other · AI sorts more on your next visit</span>`;
   else if (c.pending) note = `<span class="category-note">${plural(c.pending)} not recognised yet are in Other · tap a tag to sort</span>`;
   else note = '<span class="category-note">Tap any category tag to change it</span>';
   $('#categoryFoot').innerHTML = apart + note;
@@ -317,6 +319,7 @@ async function sortNewMerchants() {
     await load({ quiet: true });
   } else {
     sortRounds = 3; // off, paused or failing: don't keep asking during this visit
+    if (lastData?.categories && result) lastData.categories.aiPaused = result.paused;
     renderCategories(lastData, false);
   }
 }
