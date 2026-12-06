@@ -3,21 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#171716" />
+    <meta name="theme-color" content="#0d1210" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Dhan Daily</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet" />
   </head>
   <body>
     <section class="login" id="loginView" hidden>
       <form class="login-card" id="loginForm">
-        <span class="brand"><span class="brand-mark">▦</span><span>DHAN<span class="brand-light">KIT</span></span></span>
-        <p class="eyebrow">PRIVATE DASHBOARD</p>
+        <span class="rail-mark">₹</span>
+        <p class="eyebrow">Dhan Kit · private dashboard</p>
         <h2>Sign in.</h2>
         <input type="text" name="username" value="dhan" autocomplete="username" hidden />
-        <label class="field-label">PASSWORD<input type="password" id="password" name="password" autocomplete="current-password" required autofocus /></label>
+        <label class="field-label">Password<input type="password" id="password" name="password" autocomplete="current-password" required autofocus /></label>
         <p class="login-error" id="loginError" role="alert"></p>
         <button class="button primary full" type="submit" id="loginBtn">Sign in →</button>
         <p class="fine-print">Stays signed in on this device for 30 days.</p>
@@ -25,106 +25,124 @@
     </section>
 
     <main class="app-shell" id="appView" hidden>
-      <nav class="sidebar">
-        <span class="brand"><span class="brand-mark">▦</span><span>DHAN<span class="brand-light">KIT</span></span></span>
+      <nav class="rail" aria-label="Sections">
+        <span class="rail-mark" title="Dhan Kit">₹</span>
         <div class="nav-links">
-          <button class="nav-link active" data-target="top"><span>⌂</span> Overview</button>
-          <button class="nav-link" data-target="portfolio"><span>◩</span> Portfolio</button>
-          <button class="nav-link" data-target="spending"><span>₹</span> Spending</button>
-          <button class="nav-link" data-target="accounts"><span>▣</span> Accounts</button>
-          <button class="nav-link" data-target="activity"><span>◷</span> Activity</button>
-          <button class="nav-link" data-target="statements"><span>≡</span> Statements</button>
+          <button class="nav-link active" data-target="top" title="Overview"><span aria-hidden="true">⌂</span><em>Overview</em></button>
+          <button class="nav-link" data-target="spending" title="Spending"><span aria-hidden="true">▥</span><em>Spending</em></button>
+          <button class="nav-link" data-target="accounts" title="Cards &amp; accounts"><span aria-hidden="true">▭</span><em>Cards</em></button>
+          <button class="nav-link" data-target="activity" title="Transactions"><span aria-hidden="true">⇅</span><em>Activity</em></button>
+          <button class="nav-link" data-target="portfolio" title="Portfolio"><span aria-hidden="true">◔</span><em>Portfolio</em></button>
+          <button class="nav-link" data-target="statements" title="Statements"><span aria-hidden="true">≡</span><em>Statements</em></button>
         </div>
-        <div class="sidebar-bottom">
-          <div class="email-rail">✉ <span><b>DAILY DIGEST</b><small>07:30 AM IST · ON</small></span></div>
-          <button class="nav-link" data-action="logout"><span>⏻</span> Sign out</button>
-        </div>
+        <button class="nav-link rail-bottom" data-action="logout" title="Sign out"><span aria-hidden="true">⏻</span><em>Sign out</em></button>
       </nav>
 
-      <section class="content">
-        <header>
-          <div class="header-crumb"><b>DASHBOARD</b><i></i><span id="updatedAt">Loading…</span></div>
+      <div class="content">
+        <header class="topbar">
+          <div>
+            <p class="greeting" id="greeting">Hello</p>
+            <h1>DHAN<span>KIT</span></h1>
+          </div>
           <div class="header-actions">
-            <span class="status-pill">● LIVE</span>
+            <span class="updated"><i class="live-dot"></i><span id="updatedAt">Loading…</span></span>
             <button class="button secondary" id="refreshBtn">↻ Refresh</button>
             <button class="button secondary mobile-only" data-action="logout">Sign out</button>
           </div>
         </header>
 
-        <section class="hero-card" id="top">
-          <div class="hero-copy">
-            <p class="eyebrow"><i></i> <span id="monthLabel">THIS MONTH</span> · SPENT SO FAR</p>
-            <h2 id="heroSpent">—</h2>
-            <p class="trend" id="heroTrend"></p>
-            <div class="spend-split" id="heroSplit"></div>
-          </div>
-          <div class="hero-breakdown">
-            <div><span>Received</span><strong id="heroReceived">—</strong></div>
-            <div><span>Transactions</span><strong id="heroCount">—</strong></div>
-          </div>
-        </section>
+        <div class="layout">
+          <div class="main-col">
+            <section class="panel hero" id="top">
+              <div class="hero-head">
+                <div>
+                  <p class="eyebrow"><span id="monthLabel">This month</span> · spent so far</p>
+                  <h2 class="hero-total" id="heroSpent">—</h2>
+                  <p class="trend" id="heroTrend"></p>
+                </div>
+                <div class="spend-split" id="heroSplit"></div>
+              </div>
+              <div class="stat-tiles">
+                <article class="stat"><p>Bank balance</p><h3 id="balanceValue">—</h3><small id="balanceNote"></small></article>
+                <article class="stat"><p>Received</p><h3 class="positive" id="heroReceived">—</h3><small><span id="heroCount">—</span> transactions this month</small></article>
+                <article class="stat"><p>Spent today</p><h3 id="todayValue">—</h3><small id="todayNote"></small></article>
+                <article class="stat"><p>Biggest expense</p><h3 id="biggestValue">—</h3><small id="biggestNote"></small></article>
+              </div>
+            </section>
 
-        <section class="metrics-grid">
-          <article class="metric-card"><div class="metric-icon mint">₹</div><div><p>Latest balance</p><h3 id="balanceValue">—</h3><small id="balanceNote"></small></div></article>
-          <article class="metric-card"><div class="metric-icon peach">◷</div><div><p>Spent today</p><h3 id="todayValue">—</h3><small id="todayNote"></small></div></article>
-          <article class="metric-card"><div class="metric-icon lavender">↗</div><div><p>Biggest expense</p><h3 id="biggestValue">—</h3><small id="biggestNote"></small></div></article>
-        </section>
+            <section class="panel flow" id="spending">
+              <div class="panel-head">
+                <div><p class="eyebrow">Last 6 months</p><h2>Spending flow</h2></div>
+                <div class="legend"><span><i class="bank"></i>Bank accounts</span><span><i class="card"></i>Credit cards</span></div>
+              </div>
+              <div class="month-chart" id="monthlyChart"></div>
+              <div class="subhead"><h3>Daily · <span id="chartTitle">this month</span></h3></div>
+              <div class="spend-chart" id="spendChart"></div>
+            </section>
 
-        <section class="panel portfolio-panel" id="portfolio">
-          <div class="panel-head">
-            <div>
-              <p class="eyebrow">PORTFOLIO · FUNDS &amp; STOCKS</p>
-              <h2 id="portfolioValue">—</h2>
-              <p class="trend" id="portfolioTrend"></p>
+            <div class="two-up">
+              <section class="panel">
+                <div class="panel-head"><div><p class="eyebrow">This month</p><h2>Paid from</h2></div></div>
+                <div class="donut-wrap" id="paidFrom"></div>
+              </section>
+              <section class="panel">
+                <div class="panel-head"><div><p class="eyebrow">Where it went</p><h2>Top merchants</h2></div></div>
+                <div class="merchant-list" id="merchantList"></div>
+              </section>
             </div>
-            <div class="panel-actions">
-              <button class="button secondary" data-open="stockDialog">+ Set holding</button>
-              <button class="button secondary" data-open="casDialog">⇪ Upload CAS</button>
-            </div>
+
+            <section class="panel portfolio-panel" id="portfolio">
+              <div class="panel-head">
+                <div>
+                  <p class="eyebrow">Portfolio · funds &amp; stocks</p>
+                  <h2 class="big-figure" id="portfolioValue">—</h2>
+                  <p class="trend" id="portfolioTrend"></p>
+                </div>
+                <div class="panel-actions">
+                  <button class="button secondary" data-open="stockDialog">+ Set holding</button>
+                  <button class="button secondary" data-open="casDialog">⇪ Upload CAS</button>
+                </div>
+              </div>
+              <p class="sync-line" id="syncLine"></p>
+              <div class="portfolio-stats" id="portfolioStats"></div>
+              <div class="allocation" id="allocationBar"></div>
+              <div class="allocation-legend" id="allocationLegend"></div>
+              <div id="holdingsList"></div>
+              <p class="fine-print" id="portfolioNote"></p>
+              <div id="casCheck"></div>
+            </section>
+
+            <section class="panel statements-panel" id="statements">
+              <div class="panel-head"><div><p class="eyebrow">SMS vs bank statements</p><h2>Statement check</h2></div></div>
+              <p class="sync-line" id="statementIntro">Each monthly statement is matched against your SMS alerts. Within a statement's month the statement counts: transactions it has that no SMS caught are added, and SMS it doesn't have are listed here but left out of totals. Balances follow the statement up to its last day, then newer SMS.</p>
+              <div id="statementList"></div>
+            </section>
           </div>
-          <p class="sync-line" id="syncLine"></p>
-          <div class="portfolio-stats" id="portfolioStats"></div>
-          <div class="allocation" id="allocationBar"></div>
-          <div class="allocation-legend" id="allocationLegend"></div>
-          <div id="holdingsList"></div>
-          <p class="fine-print" id="portfolioNote"></p>
-          <div id="casCheck"></div>
-        </section>
 
-        <section class="dashboard-grid">
-          <article class="panel spending-panel" id="spending">
-            <div class="panel-head"><div><p class="eyebrow">DAILY SPEND</p><h2 id="chartTitle">This month</h2></div></div>
-            <div class="spend-chart" id="spendChart"></div>
-          </article>
-          <article class="panel">
-            <div class="panel-head"><div><p class="eyebrow">WHERE IT WENT</p><h2>Top merchants</h2></div></div>
-            <div class="category-list" id="merchantList"></div>
-          </article>
-          <article class="panel accounts-panel" id="accounts">
-            <div class="panel-head"><div><p class="eyebrow">ACCOUNTS</p><h2>Balances</h2></div></div>
-            <div id="accountsList"></div>
-          </article>
-          <article class="panel activity-panel" id="activity">
-            <div class="panel-head"><div><p class="eyebrow">RECENT ACTIVITY</p><h2>Latest transactions</h2></div></div>
-            <div id="transactionsList"></div>
-          </article>
-        </section>
-
-        <section class="panel statements-panel" id="statements">
-          <div class="panel-head"><div><p class="eyebrow">SMS VS BANK STATEMENTS</p><h2>Statement check</h2></div></div>
-          <p class="sync-line" id="statementIntro">Each monthly statement is matched against your SMS alerts. Within a statement's month the statement counts: transactions it has that no SMS caught are added, and SMS it doesn't have are listed here but left out of totals. Balances follow the statement up to its last day, then newer SMS.</p>
-          <div id="statementList"></div>
-        </section>
-      </section>
+          <aside class="side-col">
+            <section class="panel" id="accounts">
+              <div class="panel-head"><div><p class="eyebrow">Credit cards</p><h2>My cards</h2></div></div>
+              <div class="card-stack" id="cardStack"></div>
+              <p class="fine-print" id="cardNote"></p>
+              <div class="subhead"><h3>Bank accounts</h3></div>
+              <div id="accountsList"></div>
+            </section>
+            <section class="panel" id="activity">
+              <div class="panel-head"><div><p class="eyebrow">Recent activity</p><h2>Transactions</h2></div></div>
+              <div id="transactionsList"></div>
+            </section>
+          </aside>
+        </div>
+      </div>
     </main>
 
     <dialog id="casDialog">
       <form class="modal" id="casForm">
-        <p class="eyebrow">MUTUAL FUNDS</p>
+        <p class="eyebrow">Mutual funds</p>
         <h2>Upload your CAS</h2>
         <p class="modal-copy">Only for funds held outside your demat account (funds bought on Groww are in demat and sync from your CDSL emails). Request it free at camsonline.com → Investors → Statements → <b>CAS – CAMS+KFintech</b>. Choose <b>Detailed</b> (it includes your cost), a period from your first investment to today, and set a PDF password. It's emailed within minutes and lists every fund you hold, wherever you bought it.</p>
         <label class="field-label">CAS PDF<input type="file" id="casFile" accept="application/pdf,.pdf" required /></label>
-        <label class="field-label">PDF PASSWORD<input type="password" id="casPassword" autocomplete="off" maxlength="64" required /></label>
+        <label class="field-label">PDF password<input type="password" id="casPassword" autocomplete="off" maxlength="64" required /></label>
         <p class="login-error" id="casError" role="alert"></p>
         <div class="modal-actions">
           <button type="button" class="button secondary" data-close>Cancel</button>
@@ -136,12 +154,12 @@
 
     <dialog id="stockDialog">
       <form class="modal" id="stockForm">
-        <p class="eyebrow">HOLDING</p>
+        <p class="eyebrow">Holding</p>
         <h2>Set a holding</h2>
         <p class="modal-copy">Holdings come from your CDSL emails automatically. Use this when something is missing (bought before your email history) or to add your buy price. New CDSL transactions still add to or subtract from what you set here.</p>
-        <label class="field-label">TICKER OR ISIN<input type="text" id="stockSymbol" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" required /></label>
-        <label class="field-label">UNITS / SHARES YOU HOLD NOW<input type="text" id="stockQty" inputmode="decimal" autocomplete="off" required /></label>
-        <label class="field-label">AVERAGE BUY PRICE ₹ (OPTIONAL, FOR GAIN)<input type="text" id="stockAvg" inputmode="decimal" autocomplete="off" /></label>
+        <label class="field-label">Ticker or ISIN<input type="text" id="stockSymbol" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" required /></label>
+        <label class="field-label">Units / shares you hold now<input type="text" id="stockQty" inputmode="decimal" autocomplete="off" required /></label>
+        <label class="field-label">Average buy price ₹ (optional, for gain)<input type="text" id="stockAvg" inputmode="decimal" autocomplete="off" /></label>
         <p class="login-error" id="stockError" role="alert"></p>
         <div class="modal-actions">
           <button type="button" class="button secondary" data-close>Cancel</button>

@@ -1,6 +1,4 @@
-import './style.css';
-import './command.css';
-import './app.css';
+import './theme.css';
 
 const $ = (selector) => document.querySelector(selector);
 const rupee = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -31,6 +29,12 @@ const shortDate = (iso) => {
 };
 const accountName = (a) => `${a.bank}${a.accountHint ? ` ••${a.accountHint}` : ''}`;
 const empty = (text) => `<p class="empty">${esc(text)}</p>`;
+// Sizes go through the DOM, not inline style attributes, so the page CSP can forbid inline styles.
+const sizeBars = (root, prop) => root.querySelectorAll('[data-pct]').forEach((el) => { el.style[prop] = `${el.dataset.pct}%`; });
+const short = (paise) => { // ₹1.2L, ₹45k, ₹900 for chart labels
+  const r = paise / 100;
+  return r >= 1e5 ? `₹${(r / 1e5).toFixed(r >= 1e6 ? 0 : 1)}L` : r >= 1e3 ? `₹${Math.round(r / 1e3)}k` : `₹${Math.round(r)}`;
+};
 
 let lastLoaded = 0;
 
@@ -55,7 +59,7 @@ function showApp() {
 
 function renderHero(data) {
   const { totals } = data;
-  $('#monthLabel').textContent = data.monthLabel.toUpperCase();
+  $('#monthLabel').textContent = data.monthLabel;
   $('#heroSpent').textContent = moneyRound(totals.spentPaise);
   $('#heroReceived').textContent = moneyRound(totals.receivedPaise);
   $('#heroCount').textContent = String(totals.count);
@@ -78,12 +82,11 @@ function renderSplit(data) {
   const split = $('#heroSplit');
   if (!spentPaise || !cardSpentPaise) { split.innerHTML = ''; return; }
   const pctOf = (paise) => Math.round((paise / spentPaise) * 100);
-  const perCard = data.accounts.filter((a) => a.card && a.spentPaise).map((a) => `${a.bank.replace(' Card', '')} ${moneyRound(a.spentPaise)}`).join(', ');
   split.innerHTML = `<div class="split-bar"><span class="bank" data-pct="${(bankSpentPaise / spentPaise) * 100}"></span><span class="card" data-pct="${(cardSpentPaise / spentPaise) * 100}"></span></div>`
-    + `<p><i class="bank"></i>Bank accounts <b>${esc(moneyRound(bankSpentPaise))}</b> <span>${pctOf(bankSpentPaise)}% of ${esc(moneyRound(spentPaise))}</span></p>`
-    + `<p><i class="card"></i>Credit cards <b>${esc(moneyRound(cardSpentPaise))}</b> <span>${pctOf(cardSpentPaise)}%${perCard ? ` · ${esc(perCard)}` : ''}</span></p>`
-    + (data.totals.cardBillsPaise ? `<p><span>Card bills paid from bank accounts: ${esc(moneyRound(data.totals.cardBillsPaise))}, not counted again</span></p>` : '');
-  split.querySelectorAll('[data-pct]').forEach((bar) => { bar.style.width = `${bar.dataset.pct}%`; });
+    + `<p><i class="bank"></i><span>Bank accounts</span><b>${esc(moneyRound(bankSpentPaise))}</b><em>${pctOf(bankSpentPaise)}%</em></p>`
+    + `<p><i class="card"></i><span>Credit cards</span><b>${esc(moneyRound(cardSpentPaise))}</b><em>${pctOf(cardSpentPaise)}%</em></p>`
+    + (data.totals.cardBillsPaise ? `<small class="split-note">Card bills paid from bank accounts (${esc(moneyRound(data.totals.cardBillsPaise))}) aren't counted again.</small>` : '');
+  sizeBars(split, 'width');
 }
 
 function renderMetrics(data) {
@@ -122,12 +125,45 @@ function renderChart(data) {
     return `<div class="bar-wrap" title="${esc(`${d.day}: ${moneyRound(d.spentPaise)}`)}"><span class="${cls}" data-pct="${d.spentPaise ? Math.max(3, Math.round((Math.sqrt(d.spentPaise) / max) * 100)) : 1}"></span>${label}</div>`;
   }).join('');
   // Heights set through the DOM (not inline style attributes) so the page CSP can forbid inline styles.
-  chart.querySelectorAll('[data-pct]').forEach((bar) => { bar.style.height = `${bar.dataset.pct}%`; });
+  sizeBars(chart, 'height');
+}
+
+// Six months of spending, bank accounts and cards stacked; the value is printed on the current month.
+function renderMonthly(data) {
+  const months = data.monthly ?? [];
+  const max = Math.max(...months.map((m) => m.spentPaise), 1);
+  const chart = $('#monthlyChart');
+  chart.innerHTML = months.map((m) => {
+    const of = (paise) => (m.spentPaise ? ((paise / m.spentPaise) * 100).toFixed(2) : 0);
+    const tip = `${m.label}: ${moneyRound(m.spentPaise)} (bank ${moneyRound(m.bankSpentPaise)}, cards ${moneyRound(m.cardSpentPaise)})`;
+    return `<div class="month${m.current ? ' current' : ''}" title="${esc(tip)}"><b>${m.spentPaise ? esc(m.current ? moneyRound(m.spentPaise) : short(m.spentPaise)) : ''}</b>`
+      + `<div class="month-track"><div class="month-bar" data-pct="${m.spentPaise ? Math.max(2, (m.spentPaise / max) * 100).toFixed(2) : 0}"><span class="card" data-pct="${of(m.cardSpentPaise)}"></span><span class="bank" data-pct="${of(m.bankSpentPaise)}"></span></div></div>`
+      + `<small>${esc(m.label)}</small></div>`;
+  }).join('');
+  sizeBars(chart, 'height');
+}
+
+// This month's spending per account as a donut (SVG attributes, so no inline styles).
+function renderPaidFrom(data) {
+  const parts = data.accounts.filter((a) => a.spentPaise > 0).sort((a, b) => b.spentPaise - a.spentPaise);
+  const total = parts.reduce((s, a) => s + a.spentPaise, 0);
+  const box = $('#paidFrom');
+  if (!total) { box.innerHTML = empty('No spending recorded this month yet.'); return; }
+  let offset = 25; // start at 12 o'clock; the circle's circumference is 100
+  const gap = parts.length > 1 ? 0.8 : 0;
+  const rings = parts.map((a, i) => {
+    const share = (a.spentPaise / total) * 100;
+    const ring = `<circle class="seg seg-${i % 6}" cx="21" cy="21" r="15.915" stroke-dasharray="${Math.max(share - gap, 0.3).toFixed(2)} ${(100 - Math.max(share - gap, 0.3)).toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"><title>${esc(`${accountName(a)}: ${moneyRound(a.spentPaise)}`)}</title></circle>`;
+    offset -= share;
+    return ring;
+  }).join('');
+  box.innerHTML = `<div class="donut"><svg viewBox="0 0 42 42" role="img" aria-label="Spending by account"><circle class="donut-track" cx="21" cy="21" r="15.915"></circle>${rings}</svg><div class="donut-centre"><b>${esc(short(total))}</b><small>${parts.length} account${parts.length === 1 ? '' : 's'}</small></div></div>`
+    + `<ul class="donut-legend">${parts.map((a, i) => `<li><i class="seg-${i % 6}"></i><span>${esc(accountName(a))}</span><b>${esc(moneyRound(a.spentPaise))}</b><em>${Math.round((a.spentPaise / total) * 100)}%</em></li>`).join('')}</ul>`;
 }
 
 function renderMerchants(data) {
   $('#merchantList').innerHTML = data.topMerchants.length
-    ? data.topMerchants.map((m) => `<div><span>${esc(m.merchant)} <small class="muted">× ${m.count}</small></span><b>${esc(moneyRound(m.spentPaise))}</b></div>`).join('')
+    ? data.topMerchants.map((m, i) => `<div class="merchant"><span class="rank">${i + 1}</span><span class="merchant-name"><b>${esc(m.merchant)}</b><small>${m.count} payment${m.count === 1 ? '' : 's'}</small></span><strong>${esc(moneyRound(m.spentPaise))}</strong></div>`).join('')
     : empty('No spending recorded this month yet.');
 }
 
@@ -139,35 +175,64 @@ function balanceBasis(a) {
   return a.balanceSource === 'statement' ? `statement to ${shortDate(a.balanceAt)}${since}` : `SMS balance, ${when(a.balanceAt)}${since}`;
 }
 
-// "Limit ₹2,50,000 · ₹2,10,000 available · ₹40,000 used (30 Nov)" / "Limit ₹1,00,000 · ₹4,200 spent since the 2 Nov bill payment"
-function cardLimitLine(a, cards = []) {
-  const c = cards.find((x) => x.issuer === a.bank);
-  if (!c) return '';
-  const all = c.cards.length > 1 ? ` (all ${c.cards.length} cards)` : '';
-  const limit = c.limitPaise !== null ? `Limit ${moneyRound(c.limitPaise)}${all}${c.availablePaise !== null ? ` · ${moneyRound(c.availablePaise)} available` : ''}` : 'Limit not set (CARD_LIMITS)';
-  const owed = c.owedPaise === null ? 'Owed unknown: no bill payment seen yet'
-    : c.basis === 'alert' ? `Owed: from the ${shortDate(c.asOf)} alert, with later spends and payments netted`
-    : c.basis === 'statement' ? `Owed: ${moneyRound(c.statement.totalDuePaise)} due on the ${c.statement.month ? `${c.statement.month} ` : ''}statement (${shortDate(c.statement.at)})${c.paidPaise ? ` − ${moneyRound(c.paidPaise)} paid` : ''} + spends since${c.statement.dueDate && c.statement.totalDuePaise > c.paidPaise ? ` · pay by ${shortDate(`${c.statement.dueDate}T12:00:00+05:30`)}` : ''}`
-    : `Owed: card spends since ${shortDate(c.since)} − ${moneyRound(c.paidPaise)} paid${c.lastPaymentAt ? ` (last ${shortDate(c.lastPaymentAt)})` : ''}`;
-  const unassigned = c === cards[0] && c.unassignedPaise ? `<small>${esc(moneyRound(c.unassignedPaise))} of card payments (e.g. CRED) couldn't be matched to a card</small>` : '';
-  return `<small>${esc(limit)}</small><small>${esc(owed)}</small>${unassigned}`;
+// The short line under a card's amount owed: where the figure comes from.
+function cardBasis(c) {
+  if (!c || c.owedPaise === null) return 'Owed shows after a payment, a limit alert or a statement';
+  if (c.basis === 'alert') return `From the ${shortDate(c.asOf)} alert, plus later activity`;
+  if (c.basis === 'statement') {
+    const st = c.statement;
+    const due = st.dueDate && st.totalDuePaise > c.paidPaise ? ` · pay by ${shortDate(`${st.dueDate}T12:00:00+05:30`)}` : '';
+    return `${st.month ? `${st.month} statement` : 'Statement'} ${moneyRound(st.totalDuePaise)}${c.paidPaise ? ` − ${moneyRound(c.paidPaise)} paid` : ''} + spends since${due}`;
+  }
+  return `Spends since ${shortDate(c.since)} − ${moneyRound(c.paidPaise)} paid${c.lastPaymentAt ? ` (last ${shortDate(c.lastPaymentAt)})` : ''}`;
 }
 
-// A card's balance is what you owe on it (shared by all of that issuer's cards).
-function cardOwed(a, cards = []) {
-  const owed = cards.find((x) => x.issuer === a.bank)?.owedPaise;
-  return owed == null ? '—' : `${owed > 0 ? '−' : ''}${money(owed)}`;
+const issuerTint = (bank) => {
+  const key = bank.toLowerCase().split(/\s+/)[0];
+  return ['sbi', 'axis', 'icici', 'hdfc'].includes(key) ? key : 'other';
+};
+
+// One tile per card issuer: owed, limit used, available, this month's spend.
+function renderCards(data) {
+  const cards = data.cards ?? [];
+  const issuers = new Map();
+  for (const a of data.accounts.filter((x) => x.card)) {
+    const group = issuers.get(a.bank) ?? { bank: a.bank, hints: [], spentPaise: 0 };
+    if (a.accountHint) group.hints.push(a.accountHint);
+    group.spentPaise += a.spentPaise;
+    issuers.set(a.bank, group);
+  }
+  $('#cardStack').innerHTML = issuers.size ? [...issuers.values()].map((g) => {
+    const c = cards.find((x) => x.issuer === g.bank);
+    const owed = c?.owedPaise ?? null;
+    const limit = c?.limitPaise ?? null;
+    const used = owed !== null && limit ? Math.min(100, (owed / limit) * 100) : 0;
+    const available = c?.availablePaise ?? (owed !== null && limit !== null ? Math.max(limit - owed, 0) : null);
+    const limitLine = limit === null ? 'Limit not set (CARD_LIMITS)' : `${available !== null ? `${moneyRound(available)} available of ` : 'Limit '}${moneyRound(limit)}`;
+    const hints = g.hints.length ? g.hints.map((h) => `••${h}`).join(' ') : '';
+    return `<article class="credit-card tint-${issuerTint(g.bank)}">`
+      + `<header><b>${esc(g.bank.replace(/\s*Card$/i, ''))}</b><span>${esc(hints)}</span></header>`
+      + `<p class="owed-label">Amount owed</p><p class="owed">${owed === null ? '—' : esc(money(owed))}</p>`
+      + `<div class="limit-bar"><span data-pct="${used.toFixed(2)}"></span></div>`
+      + `<p class="limit-line"><span>${esc(limitLine)}</span><span>This month ${esc(moneyRound(g.spentPaise))}</span></p>`
+      + `<small>${esc(cardBasis(c))}</small></article>`;
+  }).join('') : empty('Cards appear after their first alert or statement email.');
+  sizeBars($('#cardStack'), 'width');
+  const unassigned = cards[0]?.unassignedPaise;
+  $('#cardNote').textContent = unassigned ? `${moneyRound(unassigned)} of card payments (e.g. CRED) couldn't be matched to a card.` : '';
 }
 
 function renderAccounts(data) {
-  $('#accountsList').innerHTML = data.accounts.length
-    ? data.accounts.map((a) => `<div class="account-row"><span class="bank-icon ${esc(a.bank.toLowerCase())}">${esc(a.bank[0])}</span><span class="account-name"><b>${esc(accountName(a))}</b><small>${a.card ? `This month: spent ${esc(moneyRound(a.spentPaise))}` : `This month: −${esc(moneyRound(a.spentPaise))} · +${esc(moneyRound(a.receivedPaise))}`}</small><small>${esc(balanceBasis(a))}</small>${a.card ? cardLimitLine(a, data.cards) : ''}</span><strong>${a.card ? esc(cardOwed(a, data.cards)) : a.balancePaise !== null ? esc(money(a.balancePaise)) : '—'}</strong></div>`).join('')
+  renderCards(data);
+  const banks = data.accounts.filter((a) => !a.card);
+  $('#accountsList').innerHTML = banks.length
+    ? banks.map((a) => `<div class="account-row"><span class="bank-icon tint-${issuerTint(a.bank)}">${esc(a.bank[0])}</span><span class="account-name"><b>${esc(accountName(a))}</b><small>This month −${esc(moneyRound(a.spentPaise))} · +${esc(moneyRound(a.receivedPaise))}</small><small>${esc(balanceBasis(a))}</small></span><strong>${a.balancePaise !== null ? esc(money(a.balancePaise)) : '—'}</strong></div>`).join('')
     : empty('Accounts appear here after their first SMS alert or bank statement.');
 }
 
 function renderActivity(data) {
   $('#transactionsList').innerHTML = data.recent.length
-    ? data.recent.map((t) => `<div class="transaction-row"><span class="transaction-icon">${t.kind === 'credit' ? '↙' : '↗'}</span><span><b>${esc(t.merchant)}</b><small>${esc(t.fromStatement ? `${shortDate(t.receivedAt)} · from statement` : when(t.receivedAt))} · ${esc(accountName(t))}${t.cardBill ? ' · card bill, not counted as spending' : ''}</small></span><strong class="${t.kind === 'credit' ? 'positive' : ''}">${t.kind === 'credit' ? '+' : '−'}${esc(money(t.amountPaise))}</strong></div>`).join('')
+    ? data.recent.map((t) => `<div class="transaction-row"><span class="transaction-icon ${t.kind === 'credit' ? 'in' : t.card ? 'card' : 'out'}">${t.kind === 'credit' ? '↙' : '↗'}</span><span class="transaction-name"><b>${esc(t.merchant)}</b><small>${esc(t.fromStatement ? `${shortDate(t.receivedAt)} · from statement` : when(t.receivedAt))} · ${esc(accountName(t))}${t.cardBill ? ' · card bill, not counted as spending' : ''}</small></span><strong class="${t.kind === 'credit' ? 'positive' : ''}">${t.kind === 'credit' ? '+' : '−'}${esc(money(t.amountPaise))}</strong></div>`).join('')
     : empty('No transactions yet. They appear here as bank SMS arrive.');
 }
 
@@ -229,7 +294,7 @@ function renderPortfolio(p) {
 
   const total = p.categories.reduce((s, c) => s + c.valuePaise, 0) || 1;
   $('#allocationBar').innerHTML = p.categories.map((c, i) => `<span class="cat-${i % 4}" data-pct="${((c.valuePaise / total) * 100).toFixed(2)}" title="${esc(c.label)}"></span>`).join('');
-  $('#allocationBar').querySelectorAll('[data-pct]').forEach((bar) => { bar.style.width = `${bar.dataset.pct}%`; });
+  sizeBars($('#allocationBar'), 'width');
   $('#allocationLegend').innerHTML = p.categories.map((c, i) => `<span><i class="cat-${i % 4}"></i>${esc(c.label)} <b>${esc(pct(c.valuePaise / total))}</b></span>`).join('');
 
   $('#holdingsList').innerHTML = p.holdings.map((h) => {
@@ -341,11 +406,15 @@ function renderStatements(data) {
 function render(data) {
   renderHero(data);
   renderMetrics(data);
+  renderMonthly(data);
   renderChart(data);
+  renderPaidFrom(data);
   renderMerchants(data);
   renderAccounts(data);
   renderActivity(data);
   renderStatements(data);
+  const hour = Number(new Date().toLocaleTimeString('en-GB', { timeZone: IST, hour: '2-digit', hourCycle: 'h23' }));
+  $('#greeting').textContent = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   $('#updatedAt').textContent = `Updated ${new Date(data.generatedAt).toLocaleTimeString('en-IN', { timeZone: IST, hour: 'numeric', minute: '2-digit' })}`;
 }
 
@@ -391,7 +460,7 @@ $('#loginForm').addEventListener('submit', async (event) => {
 document.querySelectorAll('[data-action="logout"]').forEach((button) => button.addEventListener('click', async () => {
   await fetch('/api/logout', { method: 'POST' }).catch(() => {});
   // Clear rendered figures so they aren't left in the page behind the login screen.
-  ['#accountsList', '#transactionsList', '#merchantList', '#spendChart', '#statementList'].forEach((s) => { $(s).innerHTML = ''; });
+  ['#accountsList', '#cardStack', '#cardNote', '#transactionsList', '#merchantList', '#spendChart', '#monthlyChart', '#paidFrom', '#statementList', '#heroSplit'].forEach((s) => { $(s).innerHTML = ''; });
   ['#heroSpent', '#heroReceived', '#heroCount', '#balanceValue', '#todayValue', '#biggestValue'].forEach((s) => { $(s).textContent = '—'; });
   clearPortfolio();
   showLogin();
