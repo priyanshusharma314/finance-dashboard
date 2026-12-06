@@ -119,9 +119,20 @@ function balanceBasis(a) {
   return a.balanceSource === 'statement' ? `statement to ${shortDate(a.balanceAt)}${since}` : `SMS balance, ${when(a.balanceAt)}${since}`;
 }
 
+// "Limit ₹4,11,000 · ₹3,87,322 available (30 Nov)" / "Limit ₹1,50,000 · ₹4,200 spent since the 2 Nov bill payment"
+function cardLimitLine(a, cards = []) {
+  const c = cards.find((x) => x.issuer === a.bank);
+  if (!c) return '';
+  const parts = [c.limitPaise !== null ? `Limit ${moneyRound(c.limitPaise)}${c.cards.length > 1 ? ' shared' : ''}` : 'Limit not set (CARD_LIMITS)'];
+  if (c.basis === 'alert') parts.push(`${moneyRound(c.availablePaise)} available · ${moneyRound(c.usedPaise)} used (${shortDate(c.asOf)})`);
+  else if (c.spentSincePaymentPaise !== null) parts.push(`${moneyRound(c.spentSincePaymentPaise)} spent since the ${shortDate(c.lastPaymentAt)} bill payment`);
+  else parts.push('no bill payment seen yet');
+  return `<small>${esc(parts.join(' · '))}</small>`;
+}
+
 function renderAccounts(data) {
   $('#accountsList').innerHTML = data.accounts.length
-    ? data.accounts.map((a) => `<div class="account-row"><span class="bank-icon ${esc(a.bank.toLowerCase())}">${esc(a.bank[0])}</span><span class="account-name"><b>${esc(accountName(a))}</b><small>${a.card ? `This month: spent ${esc(moneyRound(a.spentPaise))}` : `This month: −${esc(moneyRound(a.spentPaise))} · +${esc(moneyRound(a.receivedPaise))}`}</small><small>${esc(balanceBasis(a))}</small></span><strong>${a.card ? `${a.spentPaise ? '−' : ''}${esc(moneyRound(a.spentPaise))}` : a.balancePaise !== null ? esc(money(a.balancePaise)) : '—'}</strong></div>`).join('')
+    ? data.accounts.map((a) => `<div class="account-row"><span class="bank-icon ${esc(a.bank.toLowerCase())}">${esc(a.bank[0])}</span><span class="account-name"><b>${esc(accountName(a))}</b><small>${a.card ? `This month: spent ${esc(moneyRound(a.spentPaise))}` : `This month: −${esc(moneyRound(a.spentPaise))} · +${esc(moneyRound(a.receivedPaise))}`}</small><small>${esc(balanceBasis(a))}</small>${a.card ? cardLimitLine(a, data.cards) : ''}</span><strong>${a.card ? `${a.spentPaise ? '−' : ''}${esc(moneyRound(a.spentPaise))}` : a.balancePaise !== null ? esc(money(a.balancePaise)) : '—'}</strong></div>`).join('')
     : empty('Accounts appear here after their first SMS alert or bank statement.');
 }
 

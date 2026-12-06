@@ -85,11 +85,12 @@ How it's combined:
 
 ### Credit cards (SBI Card, Axis): email alerts
 
-SBI Card ("Transaction Alert for SBI … Card") and Axis Bank ("INR … spent on credit card no. XX…") email every card spend. The Gmail script sends each one to `POST /api/ingest/sms` as `{ email_text, received_at }` (the Shortcut's `{ sms_text }` is unchanged). The server keeps only the amount, the card's last 4 digits, the merchant and the time; the email itself is discarded.
+SBI Card ("Transaction Alert for SBI … Card") and Axis Bank ("INR … spent on credit card no. XX…") email every card spend. The Gmail script sends each one to `POST /api/ingest/sms` as `{ email_text, received_at }` (the Shortcut's `{ sms_text }` is unchanged). The server keeps only the amount, the card's last 4 digits, the merchant and the time (plus, for Axis, the available and total limit the alert reports); the email itself is discarded.
 
 - Card spends count as spending, under their own card in **Balances** (this month's spend; no balance).
 - Paying a card bill from a bank account (a debit to SBI Card, Axis credit card or CRED) is not spending, so purchases aren't counted twice. It still lowers the bank balance and is marked "card bill" in the activity list.
 - Only spend alerts are read; payment-received and other card emails are skipped.
+- **Credit limits:** add `CARD_LIMITS` in Vercel (Production), e.g. `SBI=150000, AXIS=411000`, then redeploy. Each limit is shared by all of that issuer's cards. Axis alerts report the available limit, so Axis shows available and used as of its latest alert (plus Axis bill payments seen since). SBI alerts don't, so SBI shows what you've spent since your last SBI Card bill payment. Payments made through CRED aren't tied to a card.
 
 Setup: paste the latest script and run `setup` in each Gmail account that receives card alerts. Card alerts are sent by every copy, including ones with `STATEMENTS_ONLY` = `yes`, so for an account that only gets card alerts (e.g. Axis's), create a copy with `DHAN_URL`, `DHAN_TOKEN` and `STATEMENTS_ONLY` = `yes`. The first run sends the last 6 months of alerts, then each new one. `listCardEmails` shows what the search finds; if your bank's emails look different, set `CARD_QUERY` (Script properties); a new alert format also needs a pattern in `lib/card-alerts.js`.
 
