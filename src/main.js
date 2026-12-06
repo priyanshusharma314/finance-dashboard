@@ -133,7 +133,7 @@ function renderMerchants(data) {
 
 // Where an account's balance comes from: "statement to 30 Nov + 3 SMS" or "SMS, 5 Dec 10:12".
 function balanceBasis(a) {
-  if (a.card) return 'credit card · from email alerts';
+  if (a.card) return `credit card · from ${a.fromStatements ? 'statement emails' : 'email alerts'}`;
   if (a.balancePaise === null) return 'no balance yet';
   const since = a.sinceBalance ? ` + ${a.sinceBalance} SMS since` : '';
   return a.balanceSource === 'statement' ? `statement to ${shortDate(a.balanceAt)}${since}` : `SMS balance, ${when(a.balanceAt)}${since}`;
