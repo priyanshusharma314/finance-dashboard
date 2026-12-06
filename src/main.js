@@ -329,6 +329,10 @@ const price = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR
 const pct = (ratio) => `${(ratio * 100).toFixed(Math.abs(ratio) < 0.1 ? 2 : 1)}%`;
 const signed = (paise) => `${paise > 0 ? '+' : paise < 0 ? '−' : ''}${moneyRound(Math.abs(paise))}`;
 const tone = (paise) => (paise > 0 ? 'positive' : paise < 0 ? 'warning' : '');
+const signedPct = (ratio) => `${ratio > 0 ? '+' : ratio < 0 ? '−' : ''}${pct(Math.abs(ratio))}`;
+const xirrText = (h) => (h.xirr !== null && h.xirr !== undefined ? signedPct(h.xirr) : h.xirrNew ? 'new' : '—');
+const xirrHint = (h) => (h.xirr !== null && h.xirr !== undefined ? 'Annualised return from your purchase dates'
+  : h.xirrNew ? 'Held under a month: too soon for a yearly rate' : 'Needs the date and price of every purchase');
 const dayLabel = (isoDate) => (isoDate ? new Date(`${isoDate}T12:00:00+05:30`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—');
 
 const qtyLabel = (h) => `${units.format(h.units)} ${h.kind === 'stock' ? 'shares' : 'units'}`;
@@ -371,11 +375,13 @@ function renderPortfolio(p) {
     trend.textContent = totals.asOf ? `Valued at prices as of ${dayLabel(totals.asOf)}` : '';
   } else {
     trend.className = `trend ${tone(totals.dayChangePaise)}`;
-    trend.innerHTML = `${esc(signed(totals.dayChangePaise))} <span>on the latest trading day · prices as of ${esc(dayLabel(totals.asOf))}</span>`;
+    const dayPct = totals.dayChangePct === null ? '' : ` (${signedPct(totals.dayChangePct)})`;
+    trend.innerHTML = `<b>${esc(signed(totals.dayChangePaise))}${esc(dayPct)}</b> <span>on the latest trading day · prices as of ${esc(dayLabel(totals.asOf))}</span>`;
   }
 
   const stats = [['Invested', totals.investedPaise ? moneyRound(totals.investedPaise) : '—', '']];
   if (totals.gainPct !== null) stats.push(['Total gain', `${signed(totals.gainPaise)} · ${pct(totals.gainPct)}`, tone(totals.gainPaise)]);
+  if (totals.xirr !== null) stats.push([totals.xirrCoverage < 0.995 ? `XIRR · ${pct(totals.xirrCoverage)} of value` : 'XIRR', signedPct(totals.xirr), tone(totals.xirr)]);
   stats.push(['Holdings', String(p.holdings.length), '']);
   $('#portfolioStats').innerHTML = stats.map(([label, value, cls]) => `<div><span>${esc(label)}</span><strong class="${cls}">${esc(value)}</strong></div>`).join('');
 
@@ -384,7 +390,8 @@ function renderPortfolio(p) {
   grow($('#allocationBar'), animatePortfolio);
   $('#allocationLegend').innerHTML = p.categories.map((c, i) => `<span><i class="cat-${i % 4}"></i>${esc(c.label)} <b>${esc(pct(c.valuePaise / total))}</b></span>`).join('');
 
-  $('#holdingsList').innerHTML = p.holdings.map((h) => {
+  const head = '<div class="holding-head" aria-hidden="true"><span>Holding</span><span>1 day</span><span>XIRR</span><span>Value · gain</span></div>';
+  $('#holdingsList').innerHTML = head + p.holdings.map((h) => {
     const at = h.price === null ? 'no price yet' : `${h.kind === 'fund' ? 'NAV' : 'close'} ${price.format(h.price)} · ${dayLabel(h.priceDate)}${h.live ? '' : ' (statement)'}`;
     const gain = h.gainPaise === null
       ? (h.source === 'demat' && h.kind !== 'fund' ? '<small>add buy price for gain</small>' : '')
@@ -392,7 +399,11 @@ function renderPortfolio(p) {
     const edited = h.edited ? ` · <button class="link-button" data-reset-holding="${esc(h.isin)}">edited, undo</button>` : '';
     const detail = [h.detail, qtyLabel(h), at].filter(Boolean).map(esc).join(' · ');
     const action = h.source === 'demat' ? editButton({ ...h, symbol: h.kind === 'fund' ? h.isin : h.detail }) : '';
-    return `<div class="fund-row holding-row"><span class="holding-name"><b>${esc(h.name)}</b><small>${detail}${edited}</small></span><span class="holding-figures"><strong>${h.valuePaise === null ? '—' : esc(moneyRound(h.valuePaise))}</strong>${gain}</span>${action}</div>`;
+    const day = h.dayChangePaise === null
+      ? '<span class="holding-cell"><i>1 day</i><b>—</b></span>'
+      : `<span class="holding-cell ${tone(h.dayChangePaise)}"><i>1 day</i><b>${esc(signed(h.dayChangePaise))}</b><small>${esc(signedPct(h.dayChangePct ?? 0))}</small></span>`;
+    const rate = `<span class="holding-cell ${h.xirr ? tone(h.xirr) : ''}" title="${esc(xirrHint(h))}"><i>XIRR</i><b>${esc(xirrText(h))}</b></span>`;
+    return `<div class="fund-row holding-row"><span class="holding-name"><b>${esc(h.name)}</b><small>${detail}${edited}</small></span>${day}${rate}<span class="holding-figures"><strong>${h.valuePaise === null ? '—' : esc(moneyRound(h.valuePaise))}</strong>${gain}</span><span class="holding-action">${action}</span></div>`;
   }).join('');
 
   const notes = [];
@@ -402,7 +413,7 @@ function renderPortfolio(p) {
   if (p.priceChecks.funds?.ok === false || p.priceChecks.stocks?.ok === false) notes.push('The latest price download failed; showing the last known prices.');
   $('#portfolioNote').innerHTML = notes.join('<br />');
   renderCasCheck(p.dematCas);
-  rise($('#holdingsList'), animatePortfolio);
+  rise($('#holdingsList'), animatePortfolio, 13);
   animatePortfolio = false;
 }
 
