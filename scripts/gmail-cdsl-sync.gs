@@ -21,7 +21,7 @@
  *        CAS_QUERY   optional Gmail search for the CAS emails, if CAS_QUERY below doesn't find them
  *                    (run listCasEmails to check)
  *        CARD_QUERY  optional Gmail search for credit card alerts (run listCardEmails to check)
- *        CARD_STATEMENT_QUERY  optional Gmail search for SBI Card's monthly statement emails
+ *        CARD_STATEMENT_QUERY  optional Gmail search for SBI Card / ICICI credit card statement emails
  *   2. Run setup() once and approve the permissions. It processes your past emails (in batches)
  *      and schedules syncAll() to run every hour.
  */
@@ -39,9 +39,10 @@ const CAS_FIRST_RUN = 'newer_than:1y'; // the latest CAS is the one that counts;
 // and skips other emails the search happens to match. Override with the CARD_QUERY property.
 const CARD_QUERY = '{"spent on your SBI Credit Card ending" subject:"spent on credit card" subject:"Transaction alert for your ICICI Bank Credit Card"}';
 const CARD_FIRST_RUN = 'newer_than:6m';
-// SBI Card's monthly statement email: its total amount due resets what the dashboard says you owe.
+// SBI Card's and ICICI's monthly credit card statement emails: the total amount due resets what the
+// dashboard says you owe.
 // Override with the CARD_STATEMENT_QUERY property.
-const CARD_STATEMENT_QUERY = 'subject:"Monthly Statement" "SBI Credit Card ending with"';
+const CARD_STATEMENT_QUERY = '{"monthly statement of your SBI Credit Card" subject:"ICICI Bank Credit Card Statement for the period"}';
 const MAX_CARD_EMAILS_PER_RUN = 100;
 
 function setup() {
@@ -389,7 +390,7 @@ function showCardText() {
   showNewestText(PropertiesService.getScriptProperties().getProperty('CARD_QUERY') || CARD_QUERY, /Limit/i);
 }
 
-/** Troubleshooting: logs the text the dashboard gets from the newest SBI Card statement email, around "amount due". Sends nothing. */
+/** Troubleshooting: logs the text the dashboard gets from the newest card statement email (SBI Card / ICICI), around "amount due". Sends nothing. */
 function showCardStatementText() {
   showNewestText(PropertiesService.getScriptProperties().getProperty('CARD_STATEMENT_QUERY') || CARD_STATEMENT_QUERY, /amount due/i);
 }
