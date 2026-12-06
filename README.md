@@ -50,7 +50,8 @@ No paid APIs. Holdings update themselves from CDSL's emails.
 - **Demat holdings (automatic).** CDSL emails you "Transactions In Your Demat Account" whenever units or shares are credited or debited. That covers mutual funds bought on Groww (they're held in demat), shares and ETFs. A Google Apps Script in your own Gmail forwards each one to `POST /api/ingest/cdsl`. The server keeps a ledger of every transaction (`dhan:demat:ledger`, stored once even if an email repeats) and adds them up per ISIN.
 - **Fund cost.** CDSL's email has no price. Each fund purchase is valued at the NAV it was allotted at, the last NAV before the credit date (from [mfapi.in](https://www.mfapi.in/), which mirrors AMFI), plus 0.005% stamp duty. On real Groww SIPs this matches the amount debited to the rupee. Share and ETF buy prices aren't in the email, so add an average price with **Set holding** if you want gains for them.
 - **Prices.** Fund NAVs come from AMFI's free [NAVAll.txt](https://portal.amfiindia.com/spages/NAVAll.txt), which also provides the fund names and categories. Shares and ETFs use the BSE bhavcopy, with NSE as a fallback. Prices refresh at most every 3 hours when the dashboard loads, and again before the 07:30 email.
-- **Gaps.** Holdings bought before your oldest CDSL email, or a sale with no matching purchase, can be corrected with **Set holding** (`dhan:demat:overrides`). Later CDSL transactions still apply on top of a correction.
+- **Monthly CDSL CAS (automatic).** The same Gmail script sends CDSL's monthly Consolidated Account Statement to the dashboard (below). Its holdings are taken as the truth on its "as on" date; CDSL emails dated after it apply on top. That fills in holdings bought before your email history and anything an email missed.
+- **Gaps.** You can also set a holding by hand with **Set holding** (`dhan:demat:overrides`). It counts as the truth at the moment you save it; later CDSL transactions apply on top, and a newer CAS takes over from it.
 - **Funds outside demat** (bought directly from an AMC, for example) can come from a CAMS+KFintech CAS upload (`POST /api/cas`, Python/[casparser](https://github.com/codereverser/casparser)). The PDF and its password are never stored.
 
 #### Automatic demat sync from Gmail (one-time setup)
@@ -65,6 +66,22 @@ No paid APIs. Holdings update themselves from CDSL's emails.
 When you update the script, paste the new version over the old one and run `setup` again. CDSL "Pledge" / "Unpledge" emails (a broker pledging units as margin) are recognised and skipped: pledged units stay yours. `showUnreadable` lists any CDSL email the dashboard can't read.
 
 The script only searches `from:services@cdslindia.co.in subject:"Transactions In Your Demat Account"` and only talks to your dashboard. The server keeps the transaction rows (ISIN, name, units, credit/debit, time) and discards the rest of the email.
+
+#### Monthly CDSL CAS: syncing holdings with the statement
+
+CDSL emails a Consolidated Account Statement (CAS) PDF each month you have transactions. It lists every demat account under your PAN (CDSL and NSDL, any broker) with the units held on the last day of the month. The Gmail script sends these PDFs to `POST /api/ingest/statement`, which reads the "Holding Statement" tables and keeps, per CAS date (`dhan:demat:cas`): the depository and broker name, and each holding's ISIN, name, units, price and value. No BO ID, PAN, name or address.
+
+Setup:
+
+1. In Vercel (Production), add `STATEMENT_PASSWORD_CAS` = your PAN in capitals (the CAS PDF's password), then redeploy.
+2. Paste the latest script into Apps Script and run `setup`. It sends CAS emails from the last year, then each new one. If the log never mentions a CAS, run `listCasEmails`: it shows what the search finds. If it finds nothing, set a script property `CAS_QUERY` to a Gmail search that matches your CAS email (e.g. `from:<sender> has:attachment filename:pdf`), then run `resetCas` and `syncAll`.
+
+How it's combined:
+
+- **Units:** for each ISIN, the newest of (the latest CAS, as on its date; a **Set holding** you saved) is the starting point, and CDSL emails after it apply on top. An ISIN missing from a CAS that read cleanly counts as 0 on its date.
+- **Cost:** kept from the emails when they add up to the same units on the CAS date; otherwise unknown until you enter an average price with **Set holding**.
+- **CAS check** in the portfolio panel lists each ISIN where your CDSL emails and the CAS disagree (emails vs CAS units). The CAS figure is the one used.
+- Mutual fund folios held outside demat aren't read from the CDSL CAS; use the CAMS+KFintech upload for those.
 
 ### Bank statements (ICICI, HDFC): checking the SMS
 

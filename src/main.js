@@ -151,6 +151,7 @@ function renderSync(p) {
   }
   const parts = [`⟳ Synced from your CDSL emails · checked ${esc(when(s.lastSyncAt))}`];
   if (s.transactions) parts.push(`${s.transactions} transaction${s.transactions === 1 ? '' : 's'} since ${esc(shortDate(s.firstTransactionAt))}`);
+  if (p.dematCas) parts.push(`checked against your CDSL CAS of ${esc(dayLabel(p.dematCas.asOf))}`);
   if (s.unparsedEmails) parts.push(`<span class="warning">${s.unparsedEmails} email${s.unparsedEmails === 1 ? '' : 's'} couldn't be read</span>`);
   line.innerHTML = parts.join(' · ');
 }
@@ -207,6 +208,31 @@ function renderPortfolio(p) {
   if (totals.costCoverage < 1 && totals.gainPct !== null) notes.push('Gain counts only holdings with a known cost.');
   if (p.priceChecks.funds?.ok === false || p.priceChecks.stocks?.ok === false) notes.push('The latest price download failed; showing the last known prices.');
   $('#portfolioNote').innerHTML = notes.join('<br />');
+  renderCasCheck(p.dematCas);
+}
+
+// "GROWW INVEST TECH PRIVATE LIMITED" -> "Groww Invest Tech"
+const ACRONYMS = new Set(['ICICI', 'HDFC', 'SBI', 'IDFC', 'HSBC', 'NSDL', 'CDSL']);
+const dpName = (dp) => String(dp ?? 'Unknown broker').replace(/\b(PRIVATE|PVT\.?)?\s*(LIMITED|LTD\.?)$/i, '').trim().split(/\s+/)
+  .map((w) => (ACRONYMS.has(w.toUpperCase()) ? w.toUpperCase() : w.charAt(0) + w.slice(1).toLowerCase())).join(' ');
+
+// The monthly CDSL CAS vs the CDSL emails, as on the CAS date.
+function renderCasCheck(c) {
+  const box = $('#casCheck');
+  if (!c) { box.innerHTML = ''; return; }
+  const status = c.differences.length
+    ? `<span class="warning">${c.differences.length} difference${c.differences.length === 1 ? '' : 's'}</span>`
+    : '<span class="positive">✓ matches your emails</span>';
+  const facts = c.accounts.filter((a) => a.holdings).map((a) => `${dpName(a.dp)} (${a.depository}) ${moneyRound(a.valuePaise)}`);
+  const parts = [];
+  if (c.differences.length) {
+    parts.push(`<h4>Units in your emails vs the CAS · the CAS is used</h4>${c.differences.map((d) => diffRow(d.isin.slice(0, 3) === 'INE' ? 'Share' : 'Fund', d.name, `emails ${units.format(d.emailUnits)} · CAS ${units.format(d.casUnits)}`)).join('')}`);
+    parts.push(`<p class="muted">Emails often miss holdings bought before your email history starts. Transactions after ${esc(dayLabel(c.asOf))} still update these from your CDSL emails.</p>`);
+  } else {
+    parts.push('<p class="muted">Every holding in the CAS matches the units your CDSL emails add up to.</p>');
+  }
+  if (c.warnings.length) parts.push(`<p class="warning">Check this CAS: ${esc(c.warnings.join('; '))}.</p>`);
+  box.innerHTML = `<details class="statement"${c.differences.length ? ' open' : ''}><summary><span class="bank-icon">C</span><span class="statement-title"><b>CDSL CAS · as on ${esc(new Date(`${c.asOf}T12:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: IST, day: 'numeric', month: 'short', year: 'numeric' }))}</b><small>${esc(facts.join(' · ') || 'No holdings')}</small></span>${status}</summary><div class="statement-body">${parts.join('')}</div></details>`;
 }
 
 async function loadPortfolio() {
@@ -223,7 +249,7 @@ async function loadPortfolio() {
 }
 
 function clearPortfolio() {
-  ['#portfolioStats', '#allocationBar', '#allocationLegend', '#holdingsList', '#portfolioNote', '#syncLine'].forEach((s) => { $(s).innerHTML = ''; });
+  ['#portfolioStats', '#allocationBar', '#allocationLegend', '#holdingsList', '#portfolioNote', '#syncLine', '#casCheck'].forEach((s) => { $(s).innerHTML = ''; });
   ['#portfolioValue', '#portfolioTrend'].forEach((s) => { $(s).textContent = '—'; });
 }
 

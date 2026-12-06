@@ -1,4 +1,5 @@
-"""POST /api/ingest/statement: read a monthly ICICI or HDFC savings-account statement PDF.
+"""POST /api/ingest/statement: read a monthly ICICI or HDFC savings-account statement PDF, or the
+monthly CDSL Consolidated Account Statement (CAS).
 
 Called by the Gmail Apps Script (scripts/gmail-cdsl-sync.gs) with the same X-Ingest-Token as the
 SMS Shortcut. Body: JSON {"pdf": "<base64 PDF>"}.
@@ -11,6 +12,10 @@ What is stored, per account and statement period, in the hash dhan:statements: b
 last 4 digits, the period, opening/closing balance and one row per transaction (date, debit/credit,
 amount, running balance, counterparty name). No account numbers, addresses, UPI IDs or reference
 numbers are kept. lib/statements.js compares these rows with the SMS transactions.
+
+A CDSL CAS is stored in the hash dhan:demat:cas, keyed by its "as on" date: per demat account the
+depository and broker (DP) name, and per holding the ISIN, name, units, price and value. No BO IDs,
+PAN or address. lib/demat.js uses it as the true holdings on that date.
 
 Python because pdfminer (already deployed for api/cas.py) gives each text line's position, which
 is what makes these column layouts readable.
@@ -29,6 +34,7 @@ from decimal import Decimal, InvalidOperation
 from http.server import BaseHTTPRequestHandler
 
 STATEMENTS_KEY = "dhan:statements"
+CAS_KEY = "dhan:demat:cas"
 MAX_BODY_BYTES = 4_400_000
 
 DATE = re.compile(r"^(\d{2})[/-](\d{2})[/-](\d{2}|\d{4})$")
@@ -64,20 +70,26 @@ def unlock(pdf_bytes, passwords):
     raise Locked()
 
 
-def read_lines(pdf_bytes, passwords):
-    """[[{top, x0, x1, text}] per page], opened with the first password that works."""
+def read_lines(pdf_bytes, passwords, figures=False):
+    """[[{top, x0, x1, text}] per page], opened with the first password that works.
+    figures: also read text drawn inside figures (the CDSL CAS puts every page in one)."""
     from pdfminer.high_level import extract_pages
-    from pdfminer.layout import LTTextContainer, LTTextLine
+    from pdfminer.layout import LAParams, LTFigure, LTTextContainer, LTTextLine
+
+    def walk(element, page, lines):
+        for child in element:
+            if isinstance(child, LTTextLine):
+                if child.get_text().strip():
+                    lines.append({"top": page.height - child.y1, "x0": child.x0, "x1": child.x1,
+                                  "text": " ".join(child.get_text().split())})
+            elif isinstance(child, LTTextContainer) or (figures and isinstance(child, LTFigure)):
+                walk(child, page, lines)
 
     pages = []
-    for page in extract_pages(io.BytesIO(pdf_bytes), password=unlock(pdf_bytes, passwords)):
+    laparams = LAParams(all_texts=True) if figures else None
+    for page in extract_pages(io.BytesIO(pdf_bytes), password=unlock(pdf_bytes, passwords), laparams=laparams):
         lines = []
-        for element in page:
-            if isinstance(element, LTTextContainer):
-                for line in element:
-                    if isinstance(line, LTTextLine) and line.get_text().strip():
-                        lines.append({"top": page.height - line.y1, "x0": line.x0, "x1": line.x1,
-                                      "text": " ".join(line.get_text().split())})
+        walk(page, page, lines)
         lines.sort(key=lambda l: (round(l["top"]), l["x0"]))
         pages.append(lines)
     return pages
@@ -333,8 +345,129 @@ def finish(account):
     }
 
 
+# ---------------------------------------------------------------------------------------------
+# CDSL Consolidated Account Statement (CAS): the month-end holdings of every demat account.
+
+NUMBER = re.compile(r"^-?[\d,]+(?:\.\d+)?$")
+ISIN = re.compile(r"^IN[A-Z0-9]{9}\d$")
+
+
+def number(word):
+    return 0.0 if word == "--" else float(word.replace(",", "")) if NUMBER.match(word) else None
+
+
+def cas_name(isin, lines):
+    """'SBI FUNDS MANAGEMENT LIMITED#SBI MF-SBI GOLD FUND DIRECT PL GROWTH' -> 'SBI GOLD FUND DIRECT
+    PL GROWTH'; 'VODAFONE IDEA LTD # EQUITY SHARES' -> 'VODAFONE IDEA LTD'."""
+    name = " ".join(lines)
+    if "#" in name:
+        if isin.startswith("INF"):
+            name = re.sub(r"^.*?\bMF\s*-\s*", "", name.split("#")[-1].strip()) or name.split("#")[-1]
+        else:
+            name = name.split("#")[0]
+    return " ".join(name.split())[:80]
+
+
+def parse_cas(pages):
+    """{asOf, accounts: [{depository, dp, holdings: [{isin, name, units, price, valuePaise}],
+    valuePaise}], valuePaise, warnings}. Only the holdings tables are read: no BO IDs, PAN or address."""
+    stream = [dict(l, top=l["top"] + index * 10_000) for index, lines in enumerate(pages) for l in lines]
+    stream.sort(key=lambda l: (round(l["top"]), l["x0"]))
+    warnings, accounts, as_of = [], [], None
+    depository, dp = None, None
+
+    i = 0
+    while i < len(stream):
+        text = stream[i]["text"]
+        held = re.match(r"DEMAT ACCOUNTS HELD WITH (CDSL|NSDL)", text)
+        if held:
+            depository = held.group(1)
+        named = re.match(r"DP Name\s*:\s*(.+)", text)
+        if named:
+            dp = " ".join(named.group(1).split())
+        heading = re.match(r"HOLDING STATEMENT AS ON (\d{2}-\d{2}-\d{4})", text)
+        if not heading:
+            i += 1
+            continue
+
+        as_of = to_iso(heading.group(1))
+        start = stream[i]["top"]
+        end_index = next((j for j in range(i + 1, len(stream)) if stream[j]["text"].startswith("Portfolio Value")), None)
+        if end_index is None:
+            warnings.append(f"{dp}: the holdings table has no Portfolio Value line.")
+            break
+        end = stream[end_index]["top"]
+        section = [l for l in stream[i + 1:end_index] if start < l["top"] < end]
+        isins = [l for l in section if ISIN.match(l["text"]) and l["x0"] < 100]
+        names = sorted((l for l in section if 95 <= l["x0"] <= 115 and l["x1"] < 245 and l["text"].isascii()), key=lambda l: l["top"])
+        names = [n for n in names if not isins or n["top"] > isins[0]["top"] - 25]  # not the column headers
+        blocks = centred_blocks(isins, names) if isins else []
+
+        holdings = []
+        for isin_line, block in zip(isins, blocks):
+            top = isin_line["top"]
+            # The current balance is the first figure right of the security name, on the ISIN line
+            # (CDSL) or the line just above it (NSDL prints its 'a)' and 'b)' balances on two lines).
+            near = [l for l in section if top - 8 <= l["top"] <= top + 2.5 and l["x0"] > 160]
+            first_row = min((round(l["top"]) for l in near), default=None)
+            current = [l for l in near if round(l["top"]) == first_row]
+            units = number(min(current, key=lambda l: l["x0"])["text"].split()[0]) if current else None
+            words = [w for l in sorted((l for l in section if abs(l["top"] - top) < 2.5 and l["x0"] > 160), key=lambda l: l["x0"])
+                     for w in l["text"].split()]
+            value = number(words[-1]) if words else None
+            price = number(words[-2]) if len(words) > 1 else None
+            if units is None or value is None:
+                warnings.append(f"Couldn't read the row for {isin_line['text']}.")
+                continue
+            if price and abs(units * price - value) > max(1.0, value * 0.005):
+                warnings.append(f"{isin_line['text']}: units × price doesn't match the value.")
+            holdings.append({"isin": isin_line["text"], "name": cas_name(isin_line["text"], block),
+                             "units": round(units, 4), "price": price, "valuePaise": round(value * 100)})
+
+        stated = re.search(r"([\d,]+\.\d{2})\s+as on", stream[end_index]["text"])
+        total = sum(h["valuePaise"] for h in holdings)
+        if stated and to_paise(stated.group(1)) != total:
+            warnings.append(f"{dp}: holdings add up to {total / 100:.2f}, the statement says {stated.group(1)}.")
+        accounts.append({"depository": depository, "dp": dp, "holdings": holdings, "valuePaise": total})
+        i = end_index + 1
+
+    if not as_of:
+        raise Unsupported()
+    text = " ".join(l["text"] for l in stream)
+    stated = re.search(r"Total Portfolio Value across investments\s+\S*\s*([\d,]+\.\d{2})", text)
+    read = sum(a["valuePaise"] for a in accounts)
+    if stated and to_paise(stated.group(1)) != read:
+        warnings.append(f"The CAS total is {stated.group(1)}; the holdings read add up to {read / 100:.2f}.")
+    period = re.search(r"FOR THE PERIOD FROM (\d{2}-\d{2}-\d{4}) TO (\d{2}-\d{2}-\d{4})", text)
+    if re.search(r"MF Folios", text, re.I) and not re.search(r"No MF Folios", text, re.I):
+        warnings.append("This CAS also lists mutual fund folios held outside demat; those aren't read from it.")
+    return {"asOf": as_of, "periodFrom": to_iso(period.group(1)) if period else None,
+            "periodTo": to_iso(period.group(2)) if period else as_of,
+            "accounts": accounts, "valuePaise": sum(a["valuePaise"] for a in accounts), "warnings": warnings}
+
+
+def is_cas(pages):
+    text = " ".join(l["text"] for lines in pages[:2] for l in lines).upper()
+    return "CONSOLIDATED ACCOUNT STATEMENT" in text and "CENTRAL DEPOSITORY SERVICES" in text
+
+
 def parse_pdf(pdf_bytes, passwords):
-    pages = read_lines(pdf_bytes, passwords)
+    """Bank statements in this PDF. Raises Unsupported for anything else."""
+    return parse_bank(read_lines(pdf_bytes, passwords))
+
+
+def parse_document(pdf_bytes, passwords):
+    """('statements', [bank statement]) or ('cas', CDSL CAS holdings)."""
+    try:
+        return "statements", parse_bank(read_lines(pdf_bytes, passwords))
+    except Unsupported:
+        pages = read_lines(pdf_bytes, passwords, figures=True)
+        if is_cas(pages):
+            return "cas", parse_cas(pages)
+        raise
+
+
+def parse_bank(pages):
     text = " ".join(l["text"] for lines in pages[:3] for l in lines).upper()
     if "HDFC" in text and any(find_header(lines, ["Txn Date", "Narration"])[0] is not None for lines in pages):
         accounts = parse_hdfc(pages)
@@ -391,20 +524,30 @@ def handle(method, headers, body, store=None):
 
     passwords = passwords_from_env()
     try:
-        statements = parse_pdf(pdf_bytes, passwords)
+        kind, parsed = parse_document(pdf_bytes, passwords)
     except Locked:
         # Say how many passwords this deployment has (never which), so a missing redeploy or a
         # variable saved only for Preview is told apart from a wrong password.
         if not passwords:
             return 423, {"passwordsTried": 0, "error": "This deployment has no STATEMENT_PASSWORD_* variable. Add it in Vercel for Production, then redeploy."}
         count = sum(1 for k, v in os.environ.items() if k.startswith("STATEMENT_PASSWORD") and v)
-        return 423, {"passwordsTried": count, "error": f"Tried {count} STATEMENT_PASSWORD_* value(s); none opens this PDF. Check the password format the bank's email gives."}
+        return 423, {"passwordsTried": count, "error": f"Tried {count} STATEMENT_PASSWORD_* value(s); none opens this PDF. Check the password format the email gives (a CDSL CAS opens with your PAN in capitals)."}
     except Unsupported:
-        return 422, {"error": "Not an ICICI or HDFC savings account statement."}
+        return 422, {"error": "Not an ICICI or HDFC savings account statement or a CDSL CAS."}
     except Exception:
         return 422, {"error": "Couldn't read this PDF."}
 
     imported_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    if kind == "cas":
+        try:
+            (store or redis)(["HSET", CAS_KEY, parsed["asOf"], json.dumps({**parsed, "importedAt": imported_at})])
+        except Exception:
+            return 500, {"error": "Couldn't save the CAS."}
+        return 201, {"ok": True, "cas": {
+            "asOf": parsed["asOf"], "valuePaise": parsed["valuePaise"], "warnings": parsed["warnings"],
+            "accounts": [{"depository": a["depository"], "dp": a["dp"], "holdings": len(a["holdings"])} for a in parsed["accounts"]]}}
+
+    statements = parsed
     try:
         for s in statements:
             field = f"{s['bank']}:{s['accountHint']}:{s['periodFrom']}"

@@ -79,6 +79,7 @@
 .diff-row span:first-child, .diff-row strong { font: 500 11px 'DM Mono', monospace; color: var(--muted); }
 .diff-row strong { color: var(--ink); text-align: right; }
 .muted { color: var(--muted); }
+#casCheck .statement { margin-top: 12px; }
 
 @media (max-width: 700px) {
   .statement-body { padding-left: 0; }

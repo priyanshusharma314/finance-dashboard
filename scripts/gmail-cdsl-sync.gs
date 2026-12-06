@@ -6,8 +6,9 @@
  *   - emails from services@cdslindia.co.in with the subject "Transactions In Your Demat Account"
  *   - ICICI ("ICICI Bank Statement from …") and HDFC ("HDFC Bank Combined Email Statement …")
  *     statement emails, of which it sends only the PDF attachments
- * and only sends them to your dashboard. Statement PDFs stay locked in transit: the dashboard opens
- * them with passwords kept in Vercel (STATEMENT_PASSWORD_ICICI / STATEMENT_PASSWORD_HDFC).
+ *   - CDSL's monthly Consolidated Account Statement (CAS) emails, PDF attachment only
+ * and only sends them to your dashboard. PDFs stay locked in transit: the dashboard opens them with
+ * passwords kept in Vercel (STATEMENT_PASSWORD_ICICI / STATEMENT_PASSWORD_HDFC / STATEMENT_PASSWORD_CAS).
  *
  * Setup (once): see README → "Automatic demat sync from Gmail" and "Bank statements".
  *   1. Project Settings → Script properties:
@@ -15,6 +16,8 @@
  *        DHAN_TOKEN  the same value as INGEST_TOKEN in Vercel
  *        STATEMENTS_ONLY  yes   (only in a second Gmail account that gets bank statements but not
  *                               the CDSL emails, so it doesn't report a CDSL sync it never did)
+ *        CAS_QUERY   optional Gmail search for the CAS emails, if CAS_QUERY below doesn't find them
+ *                    (run listCasEmails to check)
  *   2. Run setup() once and approve the permissions. It processes your past emails (in batches)
  *      and schedules syncAll() to run every hour.
  */
@@ -23,6 +26,10 @@ const QUERY = 'from:services@cdslindia.co.in subject:"Transactions In Your Demat
 const STATEMENT_QUERY = 'has:attachment filename:pdf {subject:"ICICI Bank Statement from" subject:"HDFC Bank Combined Email Statement"}';
 const MAX_EMAILS_PER_RUN = 60; // keeps each run well inside Apps Script's 6-minute limit
 const MAX_STATEMENT_EMAILS_PER_RUN = 6; // each PDF takes a few seconds to read
+// CDSL's monthly CAS. CDSL's transaction alerts have no PDF, so any CDSL email with a PDF is a
+// candidate; the dashboard skips PDFs that aren't a CAS. Override with the CAS_QUERY property.
+const CAS_QUERY = 'has:attachment filename:pdf {from:cdslstatement.com from:cdslindia.co.in from:cdslindia.com}';
+const CAS_FIRST_RUN = 'newer_than:1y'; // the latest CAS is the one that counts; skip years of old ones
 
 function setup() {
   ScriptApp.getProjectTriggers()
@@ -42,7 +49,10 @@ function syncAll() {
   if (!lock.tryLock(1000)) return; // a previous run is still going
 
   try {
-    if (!/^(yes|true|1)$/i.test(props.getProperty('STATEMENTS_ONLY') || '')) syncCdslEmails(props, base, token);
+    if (!/^(yes|true|1)$/i.test(props.getProperty('STATEMENTS_ONLY') || '')) {
+      syncCdslEmails(props, base, token);
+      syncCasEmails(props, base, token);
+    }
     syncStatementEmails(props, base, token);
   } finally {
     lock.releaseLock();
@@ -124,6 +134,43 @@ function syncStatementEmails(props, base, token) {
     locked.length ? `${locked.length} PDF(s) still locked. Dashboard says: ${lockedReason}\nAfter fixing it in Vercel and redeploying, run resetStatements and then syncAll:\n  ${locked.join('\n  ')}` : '',
     skipped ? `${skipped} other PDF(s) skipped (not a savings account statement).` : '',
     left ? `${left} older statement email(s) left for the next run.` : '',
+  ].filter(Boolean).join('\n'));
+}
+
+// Monthly CDSL CAS: the dashboard takes its holdings as the truth on its "as on" date.
+function syncCasEmails(props, base, token) {
+  const query = props.getProperty('CAS_QUERY') || CAS_QUERY;
+  const emails = newEmails(props.getProperty('LAST_CAS_MS') ? query : `${query} ${CAS_FIRST_RUN}`, props, 'LAST_CAS_MS');
+  const batch = emails.slice(0, MAX_STATEMENT_EMAILS_PER_RUN);
+  const imported = [];
+  const locked = [];
+  let lockedReason = '';
+  let skipped = 0;
+  for (const message of batch) {
+    const pdfs = message.getAttachments().filter((a) => a.getContentType() === 'application/pdf' || /\.pdf$/i.test(a.getName()));
+    for (const pdf of pdfs) {
+      const response = post(base, token, '/api/ingest/statement', { pdf: Utilities.base64Encode(pdf.getBytes()) });
+      const status = response.getResponseCode();
+      if (status === 201) {
+        const cas = JSON.parse(response.getContentText()).cas;
+        if (!cas) { skipped += 1; continue; } // a bank statement sent from a CDSL address? stored all the same
+        const accounts = cas.accounts.filter((a) => a.holdings).map((a) => `${a.dp} (${a.depository}): ${a.holdings}`).join(', ');
+        imported.push(`as on ${cas.asOf}: ${accounts || 'no holdings'}${cas.warnings.length ? `; ${cas.warnings.join('; ')}` : ''}`);
+      } else if (status === 423) {
+        locked.push(`"${message.getSubject()}" → ${pdf.getName()}`);
+        lockedReason = JSON.parse(response.getContentText()).error || lockedReason;
+      } else if (status === 422) skipped += 1; // a CDSL PDF that isn't a CAS
+      else throw new Error(`Dashboard answered ${status}: ${response.getContentText().slice(0, 200)}`); // retried next run
+    }
+    props.setProperty('LAST_CAS_MS', String(message.getDate().getTime()));
+  }
+  if (!batch.length) return;
+  const left = emails.length - batch.length;
+  console.log([
+    `Read ${batch.length} CDSL CAS email(s): ${imported.length} CAS imported${imported.length ? `:\n  ${imported.join('\n  ')}` : '.'}`,
+    locked.length ? `${locked.length} CAS PDF(s) still locked. Dashboard says: ${lockedReason}\nAdd STATEMENT_PASSWORD_CAS in Vercel (your PAN in capitals), redeploy, then run resetCas and syncAll:\n  ${locked.join('\n  ')}` : '',
+    skipped ? `${skipped} other CDSL PDF(s) skipped (not a CAS).` : '',
+    left ? `${left} older CAS email(s) left for the next run.` : '',
   ].filter(Boolean).join('\n'));
 }
 
@@ -254,6 +301,24 @@ const parseCdslEmail = (email) => readCdslEmail(email).rows;
 /** Optional: send every CDSL email again (e.g. after clearing the dashboard's data). The dashboard ignores duplicates. */
 function resetSync() {
   PropertiesService.getScriptProperties().deleteProperty('LAST_EMAIL_MS');
+}
+
+/** Optional: send the last year's CDSL CAS emails again (e.g. after adding STATEMENT_PASSWORD_CAS). */
+function resetCas() {
+  PropertiesService.getScriptProperties().deleteProperty('LAST_CAS_MS');
+}
+
+/** Check which emails the CAS search finds (subject, sender, PDF names), without sending anything. */
+function listCasEmails() {
+  const props = PropertiesService.getScriptProperties();
+  const query = props.getProperty('CAS_QUERY') || CAS_QUERY;
+  const threads = GmailApp.search(`${query} ${CAS_FIRST_RUN}`, 0, 20);
+  const lines = [];
+  threads.forEach((t) => t.getMessages().forEach((m) => {
+    const pdfs = m.getAttachments().filter((a) => /\.pdf$/i.test(a.getName())).map((a) => a.getName());
+    if (pdfs.length) lines.push(`${m.getDate().toISOString().slice(0, 10)}  ${m.getFrom()}  "${m.getSubject()}"  ${pdfs.join(', ')}`);
+  }));
+  console.log(lines.length ? `The CAS search finds:\n${lines.join('\n')}` : `No emails match: ${query}\nFind one CAS email in Gmail and set CAS_QUERY (Script properties) to a search that matches it, e.g. from:<sender> has:attachment filename:pdf`);
 }
 
 /** Optional: send every bank statement again (e.g. after adding a statement password). Re-sent statements replace the stored copy. */
