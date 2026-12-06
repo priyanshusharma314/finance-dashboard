@@ -425,6 +425,67 @@ function renderActivity(data) {
 
 // --- Portfolio --------------------------------------------------------------------------------
 
+// --- Subscriptions and alerts ------------------------------------------------------------------
+const CADENCE = { monthly: 'Monthly', quarterly: 'Every 3 months', yearly: 'Yearly' };
+const initials = (name) => String(name ?? '?').replace(/[^A-Za-z0-9 ]/g, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+const txWhere = (t) => accountName(t);
+const ymdDate = (ymd) => shortDate(`${ymd}T12:00:00+05:30`); // adds the year when it isn't this one
+function alertText(a) {
+  const m = esc(a.tx.merchant);
+  if (a.type === 'new') return [`New ${a.cadence === 'monthly' ? 'monthly' : a.cadence === 'yearly' ? 'yearly' : 'quarterly'} charge`, `${m} · ${esc(money(a.tx.amountPaise))} on ${esc(txWhere(a.tx))}, first on ${esc(shortDate(a.firstAt))}`];
+  if (a.type === 'price') return ['Price went up', `${m} · ${esc(money(a.fromPaise))} → ${esc(money(a.toPaise))} (+${Math.round((a.toPaise / a.fromPaise - 1) * 100)}%)`];
+  if (a.type === 'duplicate') return ['Charged twice?', `${m} · ${esc(money(a.tx.amountPaise))} twice within minutes on ${esc(txWhere(a.tx))}`];
+  return ['Bigger than usual', `${m} · ${esc(money(a.tx.amountPaise))}, usually about ${esc(moneyRound(a.usualPaise))}`];
+}
+const ALERT_ICON = { new: '✦', price: '↑', duplicate: '⧉', big: '!' };
+
+function renderWatch(data) {
+  const w = data.watch;
+  if (!w) return;
+  $('#watchTotal').innerHTML = w.subscriptions.length ? `<b class="figure">${esc(moneyRound(w.monthlyPaise))}</b><span>a month</span>` : '';
+  $('#watchAlerts').innerHTML = w.alerts.map((a) => {
+    const [title, detail] = alertText(a);
+    return `<div class="watch-alert ${a.type}"><span class="watch-icon" aria-hidden="true">${ALERT_ICON[a.type]}</span><span class="watch-alert-text"><b>${esc(title)}</b><small>${detail} · ${esc(shortDate(a.at))}</small></span><button class="watch-hide" data-hide="${esc(a.id)}" title="Hide this alert" aria-label="Hide this alert">✕</button></div>`;
+  }).join('');
+  $('#watchList').innerHTML = w.subscriptions.length ? w.subscriptions.map((sub) => {
+    const was = sub.change && sub.change.toPaise !== sub.change.fromPaise ? ` · was ${moneyRound(sub.change.fromPaise)}` : '';
+    return `<div class="watch-row"><span class="monogram">${esc(initials(sub.merchant))}</span><span class="watch-name"><b>${esc(sub.merchant)}</b><small>${esc(CADENCE[sub.cadence])} · next around ${esc(ymdDate(sub.nextDate))} · ${esc(accountName(sub))}</small></span><span class="watch-amount"><b class="figure">${esc(money(sub.amountPaise))}</b><small>${sub.count} charges${esc(was)}</small></span><button class="watch-hide" data-hide="${esc(sub.id)}" title="Not a subscription" aria-label="Not a subscription: hide ${esc(sub.merchant)}">✕</button></div>`;
+  }).join('') : empty('Repeating charges show up here once the same amount goes to a merchant two or three months running.');
+  rise($('#watchList'), animateNext);
+  $('#watchNote').innerHTML = w.hidden ? `${w.hidden} hidden · <button class="link-button" data-unhide>Show again</button>` : '';
+}
+
+async function hideWatch(id) {
+  const w = lastData?.watch;
+  if (!w) return;
+  const sub = w.subscriptions.find((s) => s.id === id);
+  w.subscriptions = w.subscriptions.filter((s) => s.id !== id);
+  w.alerts = w.alerts.filter((a) => a.id !== id && a.subscription !== id);
+  w.monthlyPaise = w.subscriptions.reduce((s, x) => s + x.monthlyPaise, 0);
+  w.hidden += 1;
+  renderWatch(lastData);
+  try {
+    const response = await fetch('/api/dashboard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'hide', id }) });
+    if (!response.ok) throw new Error();
+    toast(sub ? `${sub.merchant} won't be listed as a subscription.` : 'Alert hidden.');
+  } catch {
+    toast("Couldn't hide that. Try again.");
+    load({ quiet: true });
+  }
+}
+
+$('#watch').addEventListener('click', async (event) => {
+  const hideButton = event.target.closest('[data-hide]');
+  if (hideButton) { hideWatch(hideButton.dataset.hide); return; }
+  if (event.target.closest('[data-unhide]')) {
+    try {
+      const response = await fetch('/api/dashboard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'unhide' }) });
+      if (!response.ok) throw new Error();
+      await load({ quiet: true });
+    } catch { toast("Couldn't do that. Try again."); }
+  }
+});
+
 const units = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 3 });
 const price = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 4 });
 const pct = (ratio) => `${(ratio * 100).toFixed(Math.abs(ratio) < 0.1 ? 2 : 1)}%`;
@@ -553,8 +614,7 @@ async function loadPortfolio() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
     renderPortfolio(data);
-    if (data.holdings?.some((h) => h.kind === 'fund')) loadScan();
-    else $('#scan').hidden = true;
+    if (data.holdings?.some((h) => h.kind === 'fund')) { loadScan(); loadTax(); } else { $('#scan').hidden = true; $('#tax').hidden = true; }
   } catch {
     countTo($('#portfolioValue'), null);
     $('#portfolioNote').textContent = "Couldn't load your portfolio. Try Refresh.";
@@ -747,7 +807,91 @@ $('#scanChart').addEventListener('pointermove', scanAt);
 $('#scanChart').addEventListener('pointerdown', scanAt);
 $('#scanChart').addEventListener('pointerleave', () => pointScan(scanState.points.length - 1, true));
 
+// --- Tax view ------------------------------------------------------------------------------------
+// Long- and short-term gains if you sold today, gains booked this financial year against the yearly
+// tax-free limit on long-term equity gains, units turning long-term soon, and ELSS lock-ins.
+
+const TAX_CLASS = { equity: 'Equity', other: 'Non-equity', debt: 'Debt' };
+const taxClassLabel = (f) => `${TAX_CLASS[f.taxClass]}${f.sure === false ? '?' : ''}`;
+const gainText = (paise) => (paise ? signed(paise) : '₹0');
+
+async function loadTax() {
+  $('#tax').hidden = false;
+  try {
+    const response = await fetch('/api/portfolio?tax=1', { headers: { Accept: 'application/json' } });
+    if (response.status === 401) return;
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    if (!data.hasFunds) { $('#tax').hidden = true; return; }
+    renderTax(data);
+  } catch {
+    $('#taxCoverage').textContent = "Couldn't build the tax view. Try Refresh.";
+  } finally {
+    $('#tax').classList.remove('is-loading');
+  }
+}
+
+function renderTax(d) {
+  const u = d.unrealised;
+  const long = u.equity.longPaise + u.other.longPaise;
+  const short = u.equity.shortPaise + u.other.shortPaise + u.debt.shortPaise;
+  const value = u.equity.valuePaise + u.other.valuePaise + u.debt.valuePaise;
+  $('#taxFy').textContent = `FY ${d.fy.label}`;
+  countTo($('#taxGain'), long + short, (v) => signed(v));
+  const trend = $('#taxTrend');
+  trend.className = `trend ${tone(long + short)}`;
+  trend.innerHTML = `<span>gain if you sold all ${esc(moneyRound(value))} today${d.coverage < 0.995 ? ` (${esc(pct(d.coverage))} of your fund value; the rest is below)` : ''}</span>`;
+
+  const ex = d.exemption;
+  const sub = (parts) => parts.filter(([, v]) => v).map(([label, v]) => `${label} ${gainText(v)}`).join(' · ');
+  $('#taxTiles').innerHTML = [
+    ['Long-term gains', long, sub([['equity', u.equity.longPaise], ['non-equity', u.other.longPaise]]) || 'none held long enough yet'],
+    ['Short-term gains', short, sub([['equity', u.equity.shortPaise], ['non-equity', u.other.shortPaise], ['debt', u.debt.shortPaise]]) || 'none'],
+  ].map(([label, v, small]) => `<div class="tax-tile"><span>${esc(label)}</span><strong class="figure ${tone(v)}">${esc(gainText(v))}</strong><small>${esc(small)}</small></div>`).join('')
+    + `<div class="tax-tile"><span>Tax-free limit left</span><strong class="figure">${esc(moneyRound(ex.leftPaise))}</strong><small>of ${esc(moneyRound(ex.limitPaise))} on long-term equity gains this year</small><div class="tax-meter"><i data-grow data-pct="${((ex.usedPaise / ex.limitPaise) * 100).toFixed(2)}"></i></div></div>`;
+  grow($('#taxTiles'), true);
+
+  const r = d.realised;
+  const bookedEquityLong = r.equity.longPaise;
+  const lines = [];
+  lines.push(bookedEquityLong > 0 ? `You've booked <b>${esc(moneyRound(bookedEquityLong))}</b> of long-term equity gains this financial year.` : 'No long-term equity gains booked this financial year.');
+  if (u.equity.longPaise > 0) lines.push(u.equity.longPaise <= ex.leftPaise ? `Your unsold long-term equity gains of <b>${esc(moneyRound(u.equity.longPaise))}</b> are within the limit left.` : `Your unsold long-term equity gains of <b>${esc(moneyRound(u.equity.longPaise))}</b> are <b>${esc(moneyRound(u.equity.longPaise - ex.leftPaise))}</b> over the limit left.`);
+  $('#taxHeadline').innerHTML = lines.join(' ');
+
+  $('#taxFunds').innerHTML = d.funds.map((f) => {
+    if (!f.covered) return `<div class="tax-fund muted"><span class="tax-fund-name"><b>${esc(f.name)}</b><small>${esc(taxClassLabel(f))} · purchase history incomplete, not counted</small></span><span></span></div>`;
+    const next = f.nextLongFrom ? ` · more turns long-term ${esc(ymdDate(f.nextLongFrom))}` : '';
+    const split = f.taxClass === 'debt' ? `slab rate ${gainText(f.unrealised.shortPaise)}` : `long ${gainText(f.unrealised.longPaise)} · short ${gainText(f.unrealised.shortPaise)}`;
+    const total = f.unrealised.longPaise + f.unrealised.shortPaise;
+    return `<div class="tax-fund"><span class="tax-fund-name"><b>${esc(f.name)}</b><small><i class="tax-class ${f.taxClass}" title="${f.sure === false ? 'Depends on how much of the fund is in Indian shares' : ''}">${esc(taxClassLabel(f))}</i> ${esc(split)}${next}</small></span><span class="tax-fund-gain"><b class="figure ${tone(total)}">${esc(gainText(total))}</b><small>on ${esc(moneyRound(f.valuePaise))}</small></span></div>`;
+  }).join('');
+  rise($('#taxFunds'), true);
+
+  const soon = d.soon.slice(0, 8);
+  $('#taxSoon').innerHTML = soon.length ? `<div class="subhead"><h3>Turning long-term in the next 90 days</h3></div>${soon.map((s) => `<div class="tax-row"><span>${esc(ymdDate(s.date))}</span><span>${esc(s.name)}<small>${esc(moneyRound(s.valuePaise))} worth</small></span><strong class="${tone(s.gainPaise)}">${esc(gainText(s.gainPaise))}</strong></div>`).join('')}${d.soon.length > soon.length ? `<p class="fine-print">and ${d.soon.length - soon.length} more purchases.</p>` : ''}` : '';
+
+  $('#taxSold').innerHTML = r.sales.length || r.incomplete.length
+    ? `<div class="subhead"><h3>Sold this financial year</h3></div>${r.sales.map((s) => `<div class="tax-row"><span>${esc(ymdDate(s.date))}</span><span>${esc(s.name)}<small>${esc(moneyRound(s.valuePaise))} · ${esc([s.longPaise ? `long ${gainText(s.longPaise)}` : '', s.shortPaise ? `short ${gainText(s.shortPaise)}` : ''].filter(Boolean).join(' · ') || 'no gain')}</small></span><strong class="${tone(s.longPaise + s.shortPaise)}">${esc(gainText(s.longPaise + s.shortPaise))}</strong></div>`).join('')}${r.incomplete.length ? `<p class="fine-print">Not counted (purchase history incomplete): ${esc(r.incomplete.join(', '))}.</p>` : ''}`
+    : '';
+
+  const e = d.elss;
+  $('#taxElss').innerHTML = e ? `<div class="subhead"><h3>ELSS · tax-saving funds</h3></div><div class="tax-elss">${[
+    ['Invested this year', e.investedThisFyPaise === null ? '—' : moneyRound(e.investedThisFyPaise)],
+    ['Still locked in', moneyRound(e.lockedValuePaise)],
+    ['Next unlock', e.nextUnlock ? `${moneyRound(e.nextUnlock.valuePaise)} · ${ymdDate(e.nextUnlock.date)}` : '—']
+  ].map(([label, v]) => `<div><span>${esc(label)}</span><strong class="figure">${esc(v)}</strong></div>`).join('')}</div><p class="fine-print">Each ELSS purchase is locked for 3 years from its date. ELSS counts towards the ₹1.5 lakh deduction only under the old tax regime.</p>` : '';
+
+  $('#taxCoverage').textContent = d.missing.length ? `Not in these figures: ${d.missing.join(', ')}. Their CDSL emails don't cover every purchase (units bought before your email history, or a cost that isn't known).` : '';
+}
+
+function clearTax() {
+  ['#taxTiles', '#taxHeadline', '#taxFunds', '#taxSoon', '#taxSold', '#taxElss', '#taxCoverage', '#taxTrend'].forEach((sel) => { $(sel).innerHTML = ''; });
+  countTo($('#taxGain'), null);
+  $('#tax').hidden = true;
+}
+
 function clearPortfolio() {
+  clearTax();
   ['#scanCompare', '#scanBench', '#scanChart', '#scanReadout', '#scanCoverage', '#scanHeadline', '#scanTabs', '#scanFunds', '#scanUncompared', '#assetHeadline', '#assetBar', '#assetLegend', '#capHeadline', '#capBar', '#capLegend', '#scanTrend'].forEach((s) => { $(s).innerHTML = ''; });
   countTo($('#scanValue'), null);
   scanState.data = null;
@@ -823,6 +967,7 @@ function render(data) {
   renderMerchants(data);
   renderAccounts(data);
   renderActivity(data);
+  renderWatch(data);
   renderStatements(data);
   $('#appView').classList.remove('is-loading');
   animateNext = false;

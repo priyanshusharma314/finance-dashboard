@@ -121,6 +121,24 @@ Below the portfolio (`GET /api/portfolio?scan=1`, `lib/scan.js`), for mutual fun
 
 Benchmarks are index funds (direct plans), so they include a small fund cost. Sector and stock look-through is not included: no free source publishes fund holdings.
 
+### Tax view of your funds
+
+Below the fund scan (`GET /api/portfolio?tax=1`, `lib/tax.js`), for funds in your demat account, from the CDSL email ledger and public NAVs. No AI.
+- **If you sold today**: gains split into long-term and short-term. Units are matched first in, first out, each purchase dated on its NAV date.
+- **This financial year** (April to March): gains already booked from sales, and how much of the ₹1.25 lakh yearly tax-free limit on long-term equity gains they've used. A sale is valued at the NAV of the day before its CDSL debit; a transfer out of the demat account looks like a sale.
+- **Turning long-term in the next 90 days**, per purchase.
+- **ELSS**: invested this financial year, value still in the 3-year lock-in, and the next unlock.
+
+Rules used: equity funds (including ELSS, arbitrage and equity index funds) are long-term after 12 months, 12.5% above ₹1.25 lakh a year, 20% short-term; international, gold and silver and most hybrid funds after 24 months at 12.5%, short-term at your slab rate; debt funds at your slab rate however long you hold them. Balanced-advantage and multi-asset funds are marked "?" because their treatment depends on their equity share. Funds whose emails don't cover every purchase (units bought before your email history, or a cost that isn't known) are listed and left out. Shares and ETFs have no cost in the CDSL emails, so they aren't included. Figures, not tax advice.
+
+### Subscriptions and alerts
+
+In the side column (`lib/alerts.js`, part of `GET /api/dashboard`), worked out from your own transactions. No AI.
+- **Subscriptions**: the same merchant charged (nearly) the same amount every month, quarter or year, still active, with the next expected date and a monthly total. Two charges are enough when nothing else was paid to that merchant in between; food, groceries, travel, shopping, health and transfers need three. SIPs and card bill payments never count. A charge on schedule at a new amount is a price change.
+- **Alerts** (last 45 days): a new repeating charge, a price rise, the same charge twice within 10 minutes (same merchant, amount and account; ₹100 and up; SMS only, since statements have no time of day), and a payment at least 3× and ₹1,000 more than the usual for a merchant you've paid 4+ times in the past year.
+- The daily email lists alerts from the last 24 hours under "Worth a look".
+- ✕ hides an alert, or marks a repeating charge as not a subscription (`POST /api/dashboard {action:"hide", id}`; kept in `dhan:watch:hidden`). "Show again" brings everything back.
+
 ### Bank statements (ICICI, HDFC): checking the SMS
 
 SMS alerts are the daily source, but some transactions never send one and some SMS are misread. The monthly e-statements fix that. The same Gmail script finds the ICICI "ICICI Bank Statement from …" and HDFC "HDFC Bank Combined Email Statement …" emails and sends their PDF attachments to `POST /api/ingest/statement` (Python, pdfminer). The PDFs travel still locked; the server opens them with passwords kept only in Vercel, reads each savings account's rows and discards the PDF. It stores, per account and month (`dhan:statements`): the last 4 digits, the period, opening and closing balance, and each row's date, debit/credit, amount, running balance and the payee's name. No account numbers, UPI IDs, references or addresses.

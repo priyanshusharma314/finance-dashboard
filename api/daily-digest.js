@@ -28,6 +28,22 @@ function recapSection(r) {
   return `<section style="border:3px solid #e6e3db;padding:20px;margin-top:16px"><p>${esc(r.label.toUpperCase())} · RECAP</p><h2>Spent ${money(r.totalPaise)}</h2><p style="color:#b9b5ac">${r.prevPaise ? `${change(r.totalPaise, r.prevPaise)} on the month before (${money(r.prevPaise)})` : 'First full month on record'}</p>${r.text ? `<p>${esc(r.text)}</p>` : ''}${moved ? `<ul style="padding-left:18px">${moved}</ul>` : ''}</section>`;
 }
 
+// Alerts from the last day: new repeating charges, price rises, double charges, unusually big payments.
+const CADENCE = { monthly: 'monthly', quarterly: 'quarterly', yearly: 'yearly' };
+const istDate = (iso) => new Date(iso).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
+function alertLine(a) {
+  const where = `${a.tx.bank}${a.tx.accountHint ? ` ••${a.tx.accountHint}` : ''}`;
+  if (a.type === 'new') return `New ${CADENCE[a.cadence]} charge: <b>${esc(a.tx.merchant)}</b> ${money(a.tx.amountPaise)} on ${esc(where)}, first on ${esc(istDate(a.firstAt))}`;
+  if (a.type === 'price') return `<b>${esc(a.tx.merchant)}</b> went up from ${money(a.fromPaise)} to ${money(a.toPaise)} (+${Math.round((a.toPaise / a.fromPaise - 1) * 100)}%)`;
+  if (a.type === 'duplicate') return `Charged twice? <b>${esc(a.tx.merchant)}</b> ${money(a.tx.amountPaise)} on ${esc(where)}, twice within minutes`;
+  return `Bigger than usual: <b>${esc(a.tx.merchant)}</b> ${money(a.tx.amountPaise)}, usually about ${money(a.usualPaise)}`;
+}
+function alertSection(watch, now = Date.now()) {
+  const fresh = (watch?.alerts ?? []).filter((a) => now - Date.parse(a.at) <= 24 * 3600 * 1000);
+  if (!fresh.length) return '';
+  return `<section style="border:3px solid #e7ca57;padding:20px;margin-top:16px"><p>WORTH A LOOK</p><ul style="padding-left:18px">${fresh.map((a) => `<li style="margin-bottom:6px">${alertLine(a)}</li>`).join('')}</ul><p style="color:#b9b5ac">Hide any of these on the dashboard.</p></section>`;
+}
+
 // One line per account for its latest statement, only when SMS and the statement disagree.
 function statementSection(checks = []) {
   const latest = new Map();
@@ -53,7 +69,7 @@ export default async function handler(request, response) {
     const recap = wantRecap ? await monthlyRecap(summary).catch(() => null) : null;
     // A portfolio problem (price source down, etc.) must never stop the spending email.
     const portfolio = await currentPortfolio({ force: true }).catch(() => null);
-    const html = `<main style="max-width:600px;margin:auto;padding:32px;background:#191918;color:#e6e3db;font-family:Arial"><p style="color:#e7ca57;font:700 12px monospace">KOSH · DAILY DIGEST</p><h1>YOUR MONEY,<br/>IN ONE GLANCE.</h1><section style="border:3px solid #e6e3db;padding:20px"><p>${monthLabel}</p><h2>Spent ${money(totals.spentPaise)}</h2>${totals.cardSpentPaise ? `<p>Bank accounts ${money(totals.bankSpentPaise)} · Credit cards ${money(totals.cardSpentPaise)}</p>` : ''}<p>Credits ${money(totals.receivedPaise)} · ${totals.count} captured transactions</p></section>${recapSection(recap)}${portfolioSection(portfolio)}${statementSection(statements)}<p style="color:#b9b5ac">Figures come from bank SMS; months covered by a bank statement use the statement. Portfolio values use the latest AMFI NAVs and exchange closing prices.</p></main>`;
+    const html = `<main style="max-width:600px;margin:auto;padding:32px;background:#191918;color:#e6e3db;font-family:Arial"><p style="color:#e7ca57;font:700 12px monospace">KOSH · DAILY DIGEST</p><h1>YOUR MONEY,<br/>IN ONE GLANCE.</h1><section style="border:3px solid #e6e3db;padding:20px"><p>${monthLabel}</p><h2>Spent ${money(totals.spentPaise)}</h2>${totals.cardSpentPaise ? `<p>Bank accounts ${money(totals.bankSpentPaise)} · Credit cards ${money(totals.cardSpentPaise)}</p>` : ''}<p>Credits ${money(totals.receivedPaise)} · ${totals.count} captured transactions</p></section>${alertSection(summary.watch)}${recapSection(recap)}${portfolioSection(portfolio)}${statementSection(statements)}<p style="color:#b9b5ac">Figures come from bank SMS; months covered by a bank statement use the statement. Portfolio values use the latest AMFI NAVs and exchange closing prices.</p></main>`;
     const subject = `Kosh — spent ${money(totals.spentPaise)} this month${portfolio?.hasHoldings ? ` · portfolio ${money(portfolio.totals.valuePaise)}` : ''}`;
     const mail = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: process.env.DIGEST_FROM, to: [process.env.DIGEST_TO], subject, html }) });
     if (!mail.ok) throw new Error('Email delivery failed.');
