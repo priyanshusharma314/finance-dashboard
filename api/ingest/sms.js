@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { parseBankAlert } from '../../lib/sms-parser.js';
+import { readWithAi } from '../../lib/sms-ai.js';
 import { parseCardAlert, parseCardStatement } from '../../lib/card-alerts.js';
 import { redis } from '../../lib/redis.js';
 
@@ -21,7 +22,8 @@ async function fillLimits(transaction) {
   }
 }
 
-// POST /api/ingest/sms — accepts ICICI and HDFC alerts; the bank is detected from the message.
+// POST /api/ingest/sms — accepts ICICI and HDFC alerts; the bank is detected from the message. Other
+// banks and new wordings are read by Gemini when GEMINI_API_KEY is set (lib/sms-ai.js).
 //   { sms_text }                    an SMS forwarded by the iPhone Shortcut
 //   { email_text, received_at }     a credit card spend alert email (SBI Card, Axis, ICICI) or SBI Card's monthly
 //                                   statement email (amounts due only; kept in dhan:card:statements)
@@ -46,7 +48,14 @@ export default async function handler(request, response) {
     } else {
       const rawMessage = String(request.body?.sms_text ?? '');
       if (rawMessage.length < 20 || rawMessage.length > 1000) throw new Error('Invalid message size.');
-      transaction = parseBankAlert(rawMessage);
+      try {
+        transaction = parseBankAlert(rawMessage);
+      } catch (error) {
+        // Wordings the parser doesn't know (or other banks) go to Gemini when a key is set; OTPs,
+        // card SMS and anything without an amount are still turned away.
+        if (!/^(?:Unrecognised transaction alert|Not a supported bank message)/.test(error.message)) throw error;
+        transaction = await readWithAi(rawMessage);
+      }
     }
     const seenKey = `dhan:seen:${transaction.id}`;
     const alreadySeen = await redis(['GET', seenKey]);

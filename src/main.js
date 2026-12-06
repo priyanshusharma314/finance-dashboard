@@ -418,7 +418,7 @@ function renderAccounts(data) {
 function renderActivity(data) {
   const list = $('#transactionsList');
   list.innerHTML = data.recent.length
-    ? data.recent.map((t) => `<div class="transaction-row"><span class="transaction-icon ${t.kind === 'credit' ? 'in' : t.card ? 'card' : 'out'}">${t.kind === 'credit' ? '↙' : '↗'}</span><span class="transaction-name"><b>${esc(t.merchant)}</b><small>${categoryTag(t)}${esc(t.fromStatement ? `${shortDate(t.receivedAt)} · from statement` : when(t.receivedAt))} · ${esc(accountName(t))}</small></span><strong class="${t.kind === 'credit' ? 'positive' : t.cardBill || ['investments', 'transfers'].includes(t.category) ? 'apart' : ''}">${t.kind === 'credit' ? '+' : '−'}${esc(money(t.amountPaise))}</strong></div>`).join('')
+    ? data.recent.map((t) => `<div class="transaction-row"><span class="transaction-icon ${t.kind === 'credit' ? 'in' : t.card ? 'card' : 'out'}">${t.kind === 'credit' ? '↙' : '↗'}</span><span class="transaction-name"><b>${esc(t.merchant)}</b><small>${categoryTag(t)}${esc(t.fromStatement ? `${shortDate(t.receivedAt)} · from statement` : when(t.receivedAt))} · ${esc(accountName(t))}${t.aiRead ? ' · <span class="ai-read" title="This SMS was read by AI: check the amount">✦ read by AI</span>' : ''}</small></span><strong class="${t.kind === 'credit' ? 'positive' : t.cardBill || ['investments', 'transfers'].includes(t.category) ? 'apart' : ''}">${t.kind === 'credit' ? '+' : '−'}${esc(money(t.amountPaise))}</strong></div>`).join('')
     : empty('No transactions yet. They appear here as bank SMS arrive.');
   rise(list, animateNext);
 }
@@ -553,6 +553,8 @@ async function loadPortfolio() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
     renderPortfolio(data);
+    if (data.holdings?.some((h) => h.kind === 'fund')) loadScan();
+    else $('#scan').hidden = true;
   } catch {
     countTo($('#portfolioValue'), null);
     $('#portfolioNote').textContent = "Couldn't load your portfolio. Try Refresh.";
@@ -561,7 +563,195 @@ async function loadPortfolio() {
   }
 }
 
+// --- Fund scan ----------------------------------------------------------------------------------
+// Growth of your funds against what you put in (or the same purchases in an index), each fund's
+// yearly return against its benchmark, and allocation by asset class and market cap.
+
+const scanState = { data: null, view: 'growth', bench: 'n500', range: 0, years: 3, tab: null, points: [] };
+const SCAN_COLOURS = ['sc-0', 'sc-1', 'sc-2', 'sc-3', 'sc-4', 'sc-5'];
+const monthYear = (ymd) => new Date(`${ymd}T12:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: IST, month: 'short', year: '2-digit' });
+const fullDay = (ymd) => new Date(`${ymd}T12:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: IST, day: 'numeric', month: 'short', year: 'numeric' });
+const rupeesText = (r) => moneyRound(Math.round(r * 100));
+const pressed = (group, attr, value) => group.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset[attr] === String(value))));
+
+async function loadScan() {
+  $('#scan').hidden = false;
+  try {
+    const response = await fetch('/api/portfolio?scan=1', { headers: { Accept: 'application/json' } });
+    if (response.status === 401) return;
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    if (!data.hasFunds) { $('#scan').hidden = true; return; }
+    scanState.data = data;
+    const ids = data.growth?.benchmarks.map((b) => b.id) ?? [];
+    if (!ids.includes(scanState.bench)) scanState.bench = ids[0] ?? null;
+    renderScan();
+  } catch {
+    $('#scanCoverage').textContent = "Couldn't build the fund scan. Try Refresh.";
+  } finally {
+    $('#scan').classList.remove('is-loading');
+  }
+}
+
+function renderScan() {
+  const d = scanState.data;
+  const t = d.totals;
+  countTo($('#scanValue'), t.valuePaise, (v) => moneyRound(v));
+  const trend = $('#scanTrend');
+  trend.className = `trend ${tone(t.gainPaise)}`;
+  trend.innerHTML = t.gainPct === null ? '' : `<b>${esc(signed(t.gainPaise))} · ${esc(signedPct(t.gainPct))}</b> <span>returns${t.costCoverage < 0.995 ? ` on ${esc(pct(t.costCoverage))} of value with a known cost` : ''}</span>`;
+  renderScanChart();
+  renderScanFunds();
+  renderScanSplit('asset', d.asset, assetSentence(d.asset));
+  renderScanSplit('cap', d.cap, capSentence(d.cap));
+}
+
+function renderScanChart() {
+  const { data, view, bench, range } = scanState;
+  const g = data.growth;
+  const chart = $('#scanChart');
+  pressed($('#scanView'), 'view', view);
+  pressed($('#scanRange'), 'range', range);
+  if (!g?.points.length) {
+    chart.innerHTML = empty('The chart needs your funds’ purchase history from CDSL emails.');
+    $('#scanCompare').innerHTML = '';
+    $('#scanBench').hidden = true;
+    $('#scanCoverage').textContent = '';
+    return;
+  }
+  const latest = g.points.at(-1).d;
+  const from = range ? new Date(Date.parse(`${latest}T00:00:00Z`) - range * 864e5).toISOString().slice(0, 10) : '';
+  const pts = g.points.filter((p) => p.d >= from);
+  const other = (p) => (view === 'bench' ? p.b[bench] : p.i);
+  scanState.points = pts;
+  const last = pts.at(-1);
+  const benchMeta = g.benchmarks.find((b) => b.id === bench);
+
+  // The two figures above the chart.
+  const gain = (value, invested) => (invested ? (value - invested) / invested : null);
+  const fig = (label, value, sub, cls) => `<div class="${cls}"><span><i></i>${esc(label)}</span><strong class="figure">${esc(rupeesText(value))}</strong>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  const xirrLine = (rate) => (rate === null || rate === undefined ? '' : ` · XIRR ${esc(signedPct(rate))}`);
+  $('#scanCompare').innerHTML = view === 'bench' && benchMeta
+    ? fig('Your funds', last.v, `Gain ${esc(signedPct(gain(last.v, last.i) ?? 0))}${xirrLine(g.xirr)}`, 'mine') + '<em>vs</em>' + fig(benchMeta.label, last.b[bench], `Gain ${esc(signedPct(gain(last.b[bench], last.i) ?? 0))}${xirrLine(benchMeta.xirr)}`, 'theirs')
+    : fig('Fund value', last.v, '', 'mine') + '<em>vs</em>' + fig('Invested', last.i, '', 'theirs dashed');
+  const pick = $('#scanBench');
+  pick.hidden = view !== 'bench';
+  pick.innerHTML = g.benchmarks.map((b) => `<button type="button" data-bench="${esc(b.id)}" aria-pressed="${b.id === bench}">${esc(b.label)}</button>`).join('');
+
+  // Chart: fund value as a filled line, invested (or the benchmark) as a second line.
+  const values = pts.flatMap((p) => [p.v, other(p)]);
+  const hi = Math.max(...values, 1);
+  const lo = range ? Math.min(...values) : 0;
+  const pad = (hi - lo) * 0.08 || hi * 0.05;
+  const top = hi + pad;
+  const bottom = Math.max(0, lo - pad);
+  const n = pts.length;
+  const x = (i) => (n > 1 ? (i / (n - 1)) * 100 : 50);
+  const y = (v) => 38 - ((v - bottom) / (top - bottom || 1)) * 36;
+  const mine = pts.map((p, i) => [x(i), y(p.v)]);
+  const theirs = pts.map((p, i) => [x(i), y(other(p))]);
+  const line = smoothPath(mine);
+  const area = n > 1 ? `${line} L100,40 L0,40 Z` : '';
+  const ticks = [0, Math.round((n - 1) / 3), Math.round((2 * (n - 1)) / 3), n - 1].filter((v, i, a) => a.indexOf(v) === i);
+  chart.innerHTML = '<div class="scan-stage">'
+    + `<svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="scanFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="fill-top"></stop><stop offset="1" class="fill-bottom"></stop></linearGradient></defs><path class="daily-area" d="${area}" fill="url(#scanFill)"></path><path class="scan-other${view === 'growth' ? ' dashed' : ''}" d="${smoothPath(theirs)}"></path><path class="daily-line" d="${line}"></path></svg>`
+    + '<span class="daily-guide"></span><span class="daily-dot"></span></div>'
+    + `<div class="daily-axis">${ticks.map((i) => `<span data-left="${x(i).toFixed(2)}">${esc(monthYear(pts[i].d))}</span>`).join('')}</div>`;
+  chart.querySelectorAll('[data-left]').forEach((label) => { label.style.left = `${Math.min(94, Math.max(6, Number(label.dataset.left)))}%`; });
+  scanState.xy = mine;
+  pointScan(n - 1, true);
+
+  const missing = data.growthMissing ?? [];
+  $('#scanCoverage').textContent = [
+    data.growthCoverage < 0.995 ? `Chart covers ${pct(data.growthCoverage)} of your fund value: ${missing.join(', ')} ${missing.length === 1 ? 'has' : 'have'} no full purchase history in your CDSL emails.` : '',
+    view === 'bench' && g.unavailable?.length ? `${g.unavailable.join(', ')}: index history starts after your first purchase.` : ''
+  ].filter(Boolean).join(' ');
+}
+
+function pointScan(index, resting = false) {
+  const pts = scanState.points;
+  const chart = $('#scanChart');
+  const dot = chart.querySelector('.daily-dot');
+  if (!pts.length || !dot) return;
+  const i = Math.max(0, Math.min(index, pts.length - 1));
+  const [px, py] = scanState.xy[i];
+  dot.style.left = `${px}%`;
+  dot.style.top = `${(py / 40) * 100}%`;
+  chart.querySelector('.daily-guide').style.left = `${px}%`;
+  chart.classList.toggle('scrubbing', !resting);
+  const p = pts[i];
+  const { view, bench, data } = scanState;
+  const otherLabel = view === 'bench' ? data.growth.benchmarks.find((b) => b.id === bench)?.label : 'Invested';
+  $('#scanReadout').innerHTML = `${esc(fullDay(p.d))} · <b>${esc(rupeesText(p.v))}</b> <span>${esc(otherLabel ?? '')} ${esc(rupeesText(view === 'bench' ? p.b[bench] : p.i))}</span>`;
+}
+
+function scanAt(event) {
+  const n = scanState.points.length;
+  if (!n) return;
+  const box = $('#scanChart .scan-stage')?.getBoundingClientRect();
+  if (!box) return;
+  pointScan(Math.round(((event.clientX - box.left) / box.width) * (n - 1)));
+}
+
+const STATUS = { out: 'Outperform', inline: 'In line', under: 'Underperform' };
+function renderScanFunds() {
+  const { data, years } = scanState;
+  pressed($('#scanPeriod'), 'years', years);
+  const compared = data.funds.filter((f) => f.periods[years]?.status);
+  const weight = compared.reduce((s, f) => s + f.valuePaise, 0);
+  const under = compared.filter((f) => f.periods[years].status === 'under').reduce((s, f) => s + f.valuePaise, 0);
+  const span = `${years} year${years === 1 ? '' : 's'}`;
+  $('#scanHeadline').innerHTML = compared.length && !under
+    ? `None of your funds is underperforming its benchmark over ${span}.`
+    : compared.length
+    ? `<b>${esc(pct(weight ? under / weight : 0))}</b> of your compared fund value is underperforming its benchmark over ${span}.`
+    : `None of your funds has ${years} year${years === 1 ? '' : 's'} of history to compare yet.`;
+  const counts = Object.fromEntries(Object.keys(STATUS).map((k) => [k, compared.filter((f) => f.periods[years].status === k).length]));
+  if (!scanState.tab || !counts[scanState.tab]) scanState.tab = Object.keys(STATUS).find((k) => counts[k]) ?? 'out';
+  $('#scanTabs').innerHTML = Object.entries(STATUS).map(([k, label]) => `<button type="button" role="tab" data-tab="${k}" aria-selected="${k === scanState.tab}">${label} <span>${counts[k]}</span></button>`).join('');
+  const list = compared.filter((f) => f.periods[years].status === scanState.tab);
+  $('#scanFunds').innerHTML = list.length ? list.map((f) => {
+    const p = f.periods[years];
+    const gap = `${p.diff >= 0 ? '+' : '−'}${Math.abs(p.diff * 100).toFixed(2)}%`;
+    const line = p.status === 'out' ? `<b class="positive">Beat</b> ${esc(f.benchmark)} by <b class="positive">${gap}</b>`
+      : p.status === 'under' ? `<b class="warning">Trailed</b> ${esc(f.benchmark)} by <b class="warning">${gap}</b>`
+        : `In line with ${esc(f.benchmark)} (${gap})`;
+    return `<div class="scan-fund"><span class="monogram">${esc(monogram(f))}</span><span class="scan-fund-name"><b>${esc(f.name)}</b><small>${line} · ${esc(f.category)}</small></span><span class="scan-fund-rate"><b class="figure">${esc((p.fund * 100).toFixed(2))}%</b><small>${years}Y CAGR · index ${esc((p.bench * 100).toFixed(2))}%</small></span></div>`;
+  }).join('') : empty(`No funds ${STATUS[scanState.tab].toLowerCase()} over ${years} year${years === 1 ? '' : 's'}.`);
+  const left = data.funds.filter((f) => !f.periods[years]?.status);
+  $('#scanUncompared').textContent = left.length ? `Not compared over ${years}Y: ${left.map((f) => `${f.name} (${f.benchmark ? 'too new' : 'no index benchmark'})`).join(', ')}.` : '';
+}
+
+function renderScanSplit(kind, parts, sentence) {
+  $(`#${kind}Headline`).textContent = sentence;
+  $(`#${kind}Bar`).innerHTML = parts.map((c, i) => `<span class="${SCAN_COLOURS[i % 6]}" data-grow data-delay="${200 + i * 90}" data-pct="${(c.pct * 100).toFixed(2)}" title="${esc(c.label)}"></span>`).join('');
+  grow($(`#${kind}Bar`), true);
+  $(`#${kind}Legend`).innerHTML = parts.map((c, i) => `<span><i class="${SCAN_COLOURS[i % 6]}"></i>${esc(c.label)} <b>${esc(pct(c.pct))}</b></span>`).join('');
+}
+
+const listJoin = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
+const assetSentence = (parts) => (parts.length ? `Your funds are ${listJoin(parts.map((p) => `${pct(p.pct)} ${p.label.toLowerCase()}`))}.` : '');
+function capSentence(parts) {
+  const equity = parts.filter((p) => p.label !== 'Other assets');
+  if (!equity.length) return 'None of your funds invests in Indian shares.';
+  const top = [...equity].sort((a, b) => b.pct - a.pct)[0];
+  return top.label === 'Flexi & multi cap' ? 'Most of your equity is in flexi, multi or large & mid cap funds, which pick across company sizes.' : `Your equity leans towards ${top.label.toLowerCase()} companies.`;
+}
+
+$('#scanView').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b && scanState.data) { scanState.view = b.dataset.view; renderScanChart(); } });
+$('#scanRange').addEventListener('click', (e) => { const b = e.target.closest('[data-range]'); if (b && scanState.data) { scanState.range = Number(b.dataset.range); renderScanChart(); } });
+$('#scanBench').addEventListener('click', (e) => { const b = e.target.closest('[data-bench]'); if (b) { scanState.bench = b.dataset.bench; renderScanChart(); } });
+$('#scanPeriod').addEventListener('click', (e) => { const b = e.target.closest('[data-years]'); if (b && scanState.data) { scanState.years = Number(b.dataset.years); scanState.tab = null; renderScanFunds(); } });
+$('#scanTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) { scanState.tab = b.dataset.tab; renderScanFunds(); } });
+$('#scanChart').addEventListener('pointermove', scanAt);
+$('#scanChart').addEventListener('pointerdown', scanAt);
+$('#scanChart').addEventListener('pointerleave', () => pointScan(scanState.points.length - 1, true));
+
 function clearPortfolio() {
+  ['#scanCompare', '#scanBench', '#scanChart', '#scanReadout', '#scanCoverage', '#scanHeadline', '#scanTabs', '#scanFunds', '#scanUncompared', '#assetHeadline', '#assetBar', '#assetLegend', '#capHeadline', '#capBar', '#capLegend', '#scanTrend'].forEach((s) => { $(s).innerHTML = ''; });
+  countTo($('#scanValue'), null);
+  scanState.data = null;
+  $('#scan').hidden = true;
   ['#portfolioStats', '#allocationBar', '#allocationLegend', '#holdingsList', '#portfolioNote', '#syncLine', '#casCheck'].forEach((s) => { $(s).innerHTML = ''; });
   countTo($('#portfolioValue'), null);
   $('#portfolioTrend').textContent = '';
@@ -623,6 +813,7 @@ function renderStatements(data) {
 
 function render(data) {
   lastData = data;
+  $('#ask').hidden = !data.categories?.ai;
   renderHero(data);
   renderMetrics(data);
   renderMonthly(data);
@@ -690,7 +881,7 @@ $('#loginForm').addEventListener('submit', async (event) => {
 document.querySelectorAll('[data-action="logout"]').forEach((button) => button.addEventListener('click', async () => {
   await fetch('/api/logout', { method: 'POST' }).catch(() => {});
   // Clear rendered figures so they aren't left in the page behind the login screen.
-  ['#accountsList', '#cardStack', '#cardNote', '#transactionsList', '#merchantList', '#spendChart', '#monthlyChart', '#paidFrom', '#statementList', '#heroSplit', '#categoryBreakdown', '#categoryFoot', '#flowLegend'].forEach((s) => { $(s).innerHTML = ''; });
+  ['#askResult', '#accountsList', '#cardStack', '#cardNote', '#transactionsList', '#merchantList', '#spendChart', '#monthlyChart', '#paidFrom', '#statementList', '#heroSplit', '#categoryBreakdown', '#categoryFoot', '#flowLegend'].forEach((s) => { $(s).innerHTML = ''; });
   ['#heroSpent', '#heroReceived', '#balanceValue', '#todayValue', '#biggestValue'].forEach((s) => countTo($(s), null));
   ['#heroCount', '#heroTrend', '#heroNote', '#monthReadout', '#dailyReadout'].forEach((s) => { $(s).textContent = ''; });
   clearPortfolio();
@@ -700,6 +891,73 @@ document.querySelectorAll('[data-action="logout"]').forEach((button) => button.a
   $('#portfolio').classList.add('is-loading');
   showLogin();
 }));
+
+// --- Ask Kosh ---------------------------------------------------------------------------------
+// The question goes to Gemini only to be turned into a lookup; the lookup runs on the server.
+
+const groupLabel = (groupBy, g) => (groupBy === 'category' ? (g.key === 'cardbill' ? 'Card bills' : g.key === 'income' ? 'Money in' : categoryLabel(g.key)) : g.label);
+const askDay = (ymd) => new Date(`${ymd}T12:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: IST, day: 'numeric', month: 'short', year: 'numeric' });
+
+function renderAnswer(a) {
+  const box = $('#askResult');
+  if (a.error) { box.innerHTML = `<p class="ask-error">${esc(a.error)}</p>`; return; }
+  const f = a.filters;
+  const chips = [
+    `${askDay(f.from)} – ${askDay(f.to)}`,
+    f.category !== 'any' ? categoryLabel(f.category) : null,
+    f.merchant ? `“${f.merchant}”` : null,
+    f.account !== 'any' ? (f.account === 'card' ? 'Credit cards' : 'Bank accounts') : null
+  ].filter(Boolean).map((c) => `<span>${esc(c)}</span>`).join('');
+  const noun = a.metric === 'received' ? 'credit' : 'payment';
+  const plural = (n) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+  let headline = '';
+  if (!a.count) headline = `<p class="ask-figure">Nothing found</p><p class="ask-sub">No ${noun}s match in this period.</p>`;
+  else if (a.metric === 'count') headline = `<p class="ask-figure figure">${esc(plural(a.count))}</p><p class="ask-sub">${esc(moneyRound(a.totalPaise))} in total</p>`;
+  else if (a.metric === 'biggest' || a.metric === 'list') headline = `<p class="ask-sub">${esc(plural(a.count))} · ${esc(moneyRound(a.totalPaise))} in total</p>`;
+  else headline = `<p class="ask-figure figure">${esc(moneyRound(a.totalPaise))}</p><p class="ask-sub">${a.metric === 'received' ? 'received' : 'spent'} across ${esc(plural(a.count))}</p>`;
+
+  let detail = '';
+  if (a.groups?.length) {
+    const top = Math.max(...a.groups.map((g) => (a.metric === 'count' ? g.count : g.amountPaise)), 1);
+    detail = `<ul class="ask-groups">${a.groups.map((g) => {
+      const value = a.metric === 'count' ? g.count : g.amountPaise;
+      const cls = a.groupBy === 'category' ? ` cat-${esc(g.key)}` : '';
+      return `<li class="${cls.trim()}"><span>${esc(groupLabel(a.groupBy, g))}</span><b>${esc(a.metric === 'count' ? plural(g.count) : moneyRound(g.amountPaise))}</b><i><em data-pct="${((value / top) * 100).toFixed(1)}"></em></i></li>`;
+    }).join('')}</ul>`;
+  } else if (a.payments?.length) {
+    detail = `<ul class="ask-payments">${a.payments.map((p) => `<li><span>${esc(p.merchant)}<small>${esc(askDay(p.date))}${p.card ? ' · card' : ''}${p.category ? ` · ${esc(p.category === 'cardbill' ? 'Card bill' : categoryLabel(p.category))}` : ''}</small></span><b>${esc(money(p.amountPaise))}</b></li>`).join('')}</ul>`;
+  }
+  const partial = a.partial ? `<p class="fine-print">Your records start on ${esc(askDay(a.dataFrom))}, so earlier dates aren't included.</p>` : '';
+  box.innerHTML = `<div class="ask-answer"><p class="eyebrow">${esc(a.title || 'Answer')}</p><div class="ask-chips">${chips}</div>${headline}${detail}${partial}</div>`;
+  box.querySelectorAll('[data-pct]').forEach((el) => el.style.setProperty('width', `${el.dataset.pct}%`));
+}
+
+async function askKosh(question) {
+  const text = question.trim();
+  if (!text) return;
+  const button = $('#askBtn');
+  button.disabled = true;
+  button.textContent = 'Asking…';
+  $('#askResult').innerHTML = '<p class="ask-sub">Working it out…</p>';
+  try {
+    const response = await fetch('/api/dashboard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'ask', question: text }) });
+    if (response.status === 401) return showLogin();
+    renderAnswer(await response.json().catch(() => ({ error: 'Something went wrong. Try again.' })));
+  } catch {
+    renderAnswer({ error: "Couldn't reach Kosh. Check your connection." });
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Ask';
+  }
+}
+
+$('#askForm').addEventListener('submit', (event) => { event.preventDefault(); askKosh($('#askInput').value); });
+$('#askSuggest').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-ask]');
+  if (!button) return;
+  $('#askInput').value = button.dataset.ask;
+  askKosh(button.dataset.ask);
+});
 
 // --- Portfolio dialogs ------------------------------------------------------------------------
 

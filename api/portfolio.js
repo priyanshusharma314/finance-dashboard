@@ -1,9 +1,12 @@
 import { isAuthenticated } from '../lib/auth.js';
 import { clearOverride, setHolding } from '../lib/demat.js';
 import { clearFunds, currentPortfolio } from '../lib/portfolio.js';
+import { buildScan } from '../lib/scan.js';
 import { amfiIndex, fetchLatestBhavcopy, findListing, ISIN } from '../lib/prices.js';
 
 // GET     current portfolio value (refreshes stale prices first)
+//         ?scan=1  the mutual fund scan: growth vs invested and vs an index, each fund vs its benchmark,
+//         allocation by asset class and market cap (lib/scan.js)
 // POST    { symbol, quantity, avgPrice? }  set a holding's units (and optionally its buy price).
 //         For holdings your CDSL emails don't fully cover; later CDSL transactions still apply on top.
 // DELETE  ?holding=<ISIN> undoes a manual edit; ?funds=all removes the uploaded CAS funds.
@@ -63,7 +66,10 @@ export default async function handler(request, response) {
   response.setHeader('Cache-Control', 'no-store');
   if (!isAuthenticated(request)) return response.status(401).json({ error: 'Sign in required' });
   try {
-    if (request.method === 'GET') return response.status(200).json(await currentPortfolio());
+    if (request.method === 'GET') {
+      const scan = new URL(request.url, 'http://local').searchParams.get('scan') === '1';
+      return response.status(200).json(scan ? await buildScan() : await currentPortfolio());
+    }
     if (request.method === 'POST') return await saveHolding(request, response);
     if (request.method === 'DELETE') return await remove(request, response);
     return response.status(405).json({ error: 'Method not allowed' });

@@ -103,6 +103,24 @@ Every payment gets a category (Food & dining, Groceries, Travel, Bills, Rent & h
 - **Your fixes win:** tap a payment's category tag to change it. The choice applies to every payment to that merchant, past and future; "Use automatic" undoes it. Choices are stored per merchant name in `dhan:categories:overrides`.
 - **AI for the rest (optional, free):** create a key at aistudio.google.com/apikey (no billing needed), add it as `GEMINI_API_KEY` in Vercel (Production) and redeploy. When the dashboard sees merchants the rules don't know, it asks Gemini (`gemini-3.5-flash-lite`, Interactions API, `store: false`) in the background, up to 60 per request, and caches each answer, so a merchant is only asked about once. Only the merchant name is sent (long digit runs removed): no amounts, dates or account details. On the free tier Google may use what's sent to improve its products, and names of people you pay are among those names. Without the key, unknown merchants stay in Other until you tap them. If a call fails or hits the free-tier limit, the AI pauses for 15 minutes (an hour for a bad key).
 
+### More with Gemini (same free key)
+
+All of these use the `GEMINI_API_KEY` above and switch off cleanly without it. Free-tier requests may be used by Google to improve its products, so each sends as little as it can (`lib/gemini.js`).
+
+- **Ask Kosh** (box at the top of the dashboard): ask things like "How much did I spend on Uber in October?" or "Where did my money go last month?". Only the question and today's date go to Gemini, which turns it into a lookup (what to total, which category / merchant / account, which dates); the lookup runs on the server against your own transactions (`lib/ask.js`, `POST /api/dashboard {action:"ask"}`).
+- **SMS the parser can't read** (`lib/sms-ai.js`): when `/api/ingest/sms` gets a bank SMS in a wording it doesn't know, or from another bank, Gemini reads it with account numbers, references and phone numbers masked (amounts kept). The result is kept only if its amount is one written in the SMS; OTPs, promotions, card SMS and shop messages are never sent. These rows show "✦ read by AI" in Transactions. Other banks still need their own iPhone Message automation pointing at the same URL.
+- **Monthly recap** (daily email on the 1st): last month's total and biggest category changes, plus 2–3 sentences from Gemini written from category totals only (no merchants, dates or accounts). Cached per month in `dhan:recap:<YYYY-MM>`. Add `?recap=1` to a manual digest run to see it on another day.
+
+### Fund scan
+
+Below the portfolio (`GET /api/portfolio?scan=1`, `lib/scan.js`), for mutual funds only, from public NAV histories at mfapi.in (cached in Redis for 12 hours):
+- **Growth**: your funds' value against what you put in, from the dated purchases in your CDSL emails. Funds without a full purchase history are left out of the chart and named.
+- **vs Benchmark**: the same amounts on the same dates put into an index instead (Nifty 50, 100, 500, Midcap 150, Smallcap 250, Nasdaq 100), with XIRR for both when nothing was sold.
+- **Fund performance**: each fund's 1/3/5-year CAGR against the index for its category (small cap → Smallcap 250, mid cap → Midcap 150, large cap → Nifty 100, flexi/multi/others → Nifty 500, Nasdaq funds → Nasdaq 100); within ±1 point a year counts as in line.
+- **Asset allocation and market cap** by each fund's SEBI category.
+
+Benchmarks are index funds (direct plans), so they include a small fund cost. Sector and stock look-through is not included: no free source publishes fund holdings.
+
 ### Bank statements (ICICI, HDFC): checking the SMS
 
 SMS alerts are the daily source, but some transactions never send one and some SMS are misread. The monthly e-statements fix that. The same Gmail script finds the ICICI "ICICI Bank Statement from …" and HDFC "HDFC Bank Combined Email Statement …" emails and sends their PDF attachments to `POST /api/ingest/statement` (Python, pdfminer). The PDFs travel still locked; the server opens them with passwords kept only in Vercel, reads each savings account's rows and discards the PDF. It stores, per account and month (`dhan:statements`): the last 4 digits, the period, opening and closing balance, and each row's date, debit/credit, amount, running balance and the payee's name. No account numbers, UPI IDs, references or addresses.

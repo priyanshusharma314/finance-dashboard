@@ -33,6 +33,7 @@
           <button class="nav-link" data-target="accounts" title="Cards &amp; accounts"><span aria-hidden="true">▭</span><em>Cards</em></button>
           <button class="nav-link" data-target="activity" title="Transactions"><span aria-hidden="true">⇅</span><em>Activity</em></button>
           <button class="nav-link" data-target="portfolio" title="Portfolio"><span aria-hidden="true">◔</span><em>Portfolio</em></button>
+          <button class="nav-link" data-target="scan" title="Fund scan"><span aria-hidden="true">◎</span><em>Fund scan</em></button>
           <button class="nav-link" data-target="statements" title="Statements"><span aria-hidden="true">≡</span><em>Statements</em></button>
         </div>
         <button class="nav-link rail-bottom" data-action="logout" title="Sign out"><span aria-hidden="true">⏻</span><em>Sign out</em></button>
@@ -53,6 +54,21 @@
 
         <div class="layout">
           <div class="main-col">
+            <section class="panel ask-panel" id="ask" hidden>
+              <form class="ask-form" id="askForm">
+                <span class="spark" aria-hidden="true">✦</span>
+                <input type="text" id="askInput" maxlength="300" autocomplete="off" spellcheck="false" placeholder="Ask about your money, like “How much on food last month?”" aria-label="Ask a question about your transactions" />
+                <button class="button primary" type="submit" id="askBtn">Ask</button>
+              </form>
+              <div class="ask-suggest" id="askSuggest">
+                <button type="button" data-ask="How much did I spend on food this month?">Food this month</button>
+                <button type="button" data-ask="Where did my money go last month?">Where it went last month</button>
+                <button type="button" data-ask="Spending by month this year">Spending by month</button>
+                <button type="button" data-ask="Biggest payments in the last 30 days">Biggest payments</button>
+              </div>
+              <div class="ask-result" id="askResult" aria-live="polite"></div>
+            </section>
+
             <section class="panel hero" id="top">
               <div class="hero-head">
                 <div>
@@ -121,6 +137,47 @@
               <div id="holdingsList"></div>
               <p class="fine-print" id="portfolioNote"></p>
               <div id="casCheck"></div>
+            </section>
+
+            <section class="panel scan-panel is-loading" id="scan" hidden>
+              <div class="panel-head">
+                <div>
+                  <p class="eyebrow">Mutual funds · scan</p>
+                  <h2 class="big-figure figure" id="scanValue">—</h2>
+                  <p class="trend" id="scanTrend"></p>
+                </div>
+                <div class="toggle" role="group" aria-label="Chart" id="scanView"><button type="button" data-view="growth" aria-pressed="true">Growth</button><button type="button" data-view="bench" aria-pressed="false">vs Benchmark</button></div>
+              </div>
+              <div class="scan-compare" id="scanCompare"></div>
+              <div class="scan-bench" id="scanBench" hidden></div>
+              <div class="scan-chart" id="scanChart"></div>
+              <div class="scan-under-chart">
+                <p class="readout" id="scanReadout"></p>
+                <div class="toggle" role="group" aria-label="Period" id="scanRange"><button type="button" data-range="30">1M</button><button type="button" data-range="91">3M</button><button type="button" data-range="182">6M</button><button type="button" data-range="365">1Y</button><button type="button" data-range="0" aria-pressed="true">Max</button></div>
+              </div>
+              <p class="fine-print" id="scanCoverage"></p>
+
+              <div class="subhead"><h3>Fund performance</h3><div class="toggle" role="group" aria-label="Years" id="scanPeriod"><button type="button" data-years="1">1Y</button><button type="button" data-years="3" aria-pressed="true">3Y</button><button type="button" data-years="5">5Y</button></div></div>
+              <p class="scan-headline" id="scanHeadline"></p>
+              <div class="scan-tabs" role="tablist" id="scanTabs"></div>
+              <div class="scan-funds" id="scanFunds"></div>
+              <p class="fine-print" id="scanUncompared"></p>
+
+              <div class="scan-split">
+                <div>
+                  <div class="subhead"><h3>Asset allocation</h3></div>
+                  <p class="scan-headline" id="assetHeadline"></p>
+                  <div class="allocation" id="assetBar"></div>
+                  <div class="allocation-legend" id="assetLegend"></div>
+                </div>
+                <div>
+                  <div class="subhead"><h3>Market cap</h3></div>
+                  <p class="scan-headline" id="capHeadline"></p>
+                  <div class="allocation" id="capBar"></div>
+                  <div class="allocation-legend" id="capLegend"></div>
+                </div>
+              </div>
+              <p class="fine-print">Benchmarks are index funds (direct plans), so they include a small fund cost: what you could have bought instead. “vs Benchmark” puts the same amounts on the same dates into that index. Returns over 1, 3 and 5 years are yearly (CAGR); in line means within 1 point a year. Allocation goes by each fund's type, not its underlying stocks: sector and stock breakdowns need fund holdings data, which no free source publishes.</p>
             </section>
 
             <section class="panel statements-panel" id="statements">

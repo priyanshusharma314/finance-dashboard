@@ -1,3 +1,4 @@
+import { ask } from '../lib/ask.js';
 import { isAuthenticated } from '../lib/auth.js';
 import { CATEGORY_IDS, setOverride } from '../lib/categories.js';
 import { guessPendingCategories, loadSummary } from '../lib/statements.js';
@@ -6,12 +7,18 @@ import { guessPendingCategories, loadSummary } from '../lib/statements.js';
 // POST  { merchant, category }  file every payment to this merchant (past and future) under a category;
 //                               category "auto" goes back to the rules / AI guess.
 //       { action: "guess" }     let the AI sort merchants nothing recognised yet (needs GEMINI_API_KEY).
+//       { action: "ask", question }  answer a question about your transactions (needs GEMINI_API_KEY);
+//                               only the question is sent to Gemini, the lookup runs here.
 
 async function post(request, response) {
   if (!String(request.headers['content-type'] ?? '').includes('application/json')) return response.status(415).json({ error: 'Send JSON.' });
   let body;
   try { body = typeof request.body === 'string' ? JSON.parse(request.body || '{}') : request.body ?? {}; } catch { return response.status(400).json({ error: 'Invalid JSON.' }); }
   if (body.action === 'guess') return response.status(200).json(await guessPendingCategories());
+  if (body.action === 'ask') {
+    const answer = await ask(body.question);
+    return response.status(answer.error ? 422 : 200).json(answer);
+  }
 
   const merchant = typeof body.merchant === 'string' ? body.merchant.trim().slice(0, 120) : '';
   const category = String(body.category ?? '');
