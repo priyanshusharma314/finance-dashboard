@@ -1,4 +1,4 @@
-# Dhan Daily
+# Kosh
 
 A polished local-first dashboard starter for a daily view of Indian bank balances, cards, spending, and mutual-fund performance.
 

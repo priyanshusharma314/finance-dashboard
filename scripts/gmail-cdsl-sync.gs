@@ -1,5 +1,5 @@
 /**
- * Dhan Daily: send CDSL demat emails, monthly statements and credit card alerts from Gmail to the dashboard.
+ * Kosh: send CDSL demat emails, monthly statements and credit card alerts from Gmail to the dashboard.
  *
  * Runs inside your own Google account (script.google.com), so no Google Cloud project, API keys or
  * third-party service is involved. It only reads:
