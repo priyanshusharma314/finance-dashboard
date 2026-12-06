@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { parseBankAlert } from '../../lib/sms-parser.js';
+import { parseCardAlert } from '../../lib/card-alerts.js';
 import { redis } from '../../lib/redis.js';
 
 function constantTimeEqual(left, right) {
@@ -10,22 +11,34 @@ function constantTimeEqual(left, right) {
 }
 
 // POST /api/ingest/sms — accepts ICICI and HDFC alerts; the bank is detected from the message.
+//   { sms_text }                    an SMS forwarded by the iPhone Shortcut
+//   { email_text, received_at }     a credit card spend alert email (SBI Card, Axis) from the Gmail script
+// The newest 3000 transactions are kept.
 export default async function handler(request, response) {
   if (request.method !== 'POST') return response.status(405).json({ error: 'Method not allowed' });
   if (!constantTimeEqual(request.headers['x-ingest-token'], process.env.INGEST_TOKEN)) return response.status(401).json({ error: 'Unauthorised' });
 
   try {
-    const rawMessage = String(request.body?.sms_text ?? '');
-    if (rawMessage.length < 20 || rawMessage.length > 1000) throw new Error('Invalid message size.');
-    const transaction = parseBankAlert(rawMessage);
+    const email = request.body?.email_text;
+    let transaction;
+    if (email !== undefined) {
+      const text = String(email);
+      if (text.length < 20 || text.length > 20000) throw new Error('Invalid email size.');
+      transaction = parseCardAlert(text, String(request.body?.received_at ?? new Date().toISOString()));
+    } else {
+      const rawMessage = String(request.body?.sms_text ?? '');
+      if (rawMessage.length < 20 || rawMessage.length > 1000) throw new Error('Invalid message size.');
+      transaction = parseBankAlert(rawMessage);
+    }
     const seenKey = `dhan:seen:${transaction.id}`;
     const alreadySeen = await redis(['GET', seenKey]);
     if (alreadySeen.result) return response.status(200).json({ ok: true, duplicate: true });
 
     await Promise.all([
-      redis(['SET', seenKey, '1', 'EX', 7776000]),
+      // Card emails can be re-sent from the Gmail script months later, so remember them longer.
+      redis(['SET', seenKey, '1', 'EX', transaction.card ? 34560000 : 7776000]),
       redis(['LPUSH', 'dhan:transactions', JSON.stringify(transaction)]),
-      redis(['LTRIM', 'dhan:transactions', '0', '999'])
+      redis(['LTRIM', 'dhan:transactions', '0', '2999'])
     ]);
     return response.status(201).json({ ok: true, transaction: { ...transaction, amountPaise: undefined, balancePaise: undefined } });
   } catch (error) {

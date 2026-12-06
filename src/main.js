@@ -113,6 +113,7 @@ function renderMerchants(data) {
 
 // Where an account's balance comes from: "statement to 30 Nov + 3 SMS" or "SMS, 5 Dec 10:12".
 function balanceBasis(a) {
+  if (a.card) return 'credit card · from email alerts';
   if (a.balancePaise === null) return 'no balance yet';
   const since = a.sinceBalance ? ` + ${a.sinceBalance} SMS since` : '';
   return a.balanceSource === 'statement' ? `statement to ${shortDate(a.balanceAt)}${since}` : `SMS balance, ${when(a.balanceAt)}${since}`;
@@ -120,13 +121,13 @@ function balanceBasis(a) {
 
 function renderAccounts(data) {
   $('#accountsList').innerHTML = data.accounts.length
-    ? data.accounts.map((a) => `<div class="account-row"><span class="bank-icon ${esc(a.bank.toLowerCase())}">${esc(a.bank[0])}</span><span class="account-name"><b>${esc(accountName(a))}</b><small>This month: −${esc(moneyRound(a.spentPaise))} · +${esc(moneyRound(a.receivedPaise))}</small><small>${esc(balanceBasis(a))}</small></span><strong>${a.balancePaise !== null ? esc(money(a.balancePaise)) : '—'}</strong></div>`).join('')
+    ? data.accounts.map((a) => `<div class="account-row"><span class="bank-icon ${esc(a.bank.toLowerCase())}">${esc(a.bank[0])}</span><span class="account-name"><b>${esc(accountName(a))}</b><small>${a.card ? `This month: spent ${esc(moneyRound(a.spentPaise))}` : `This month: −${esc(moneyRound(a.spentPaise))} · +${esc(moneyRound(a.receivedPaise))}`}</small><small>${esc(balanceBasis(a))}</small></span><strong>${a.card ? `${a.spentPaise ? '−' : ''}${esc(moneyRound(a.spentPaise))}` : a.balancePaise !== null ? esc(money(a.balancePaise)) : '—'}</strong></div>`).join('')
     : empty('Accounts appear here after their first SMS alert or bank statement.');
 }
 
 function renderActivity(data) {
   $('#transactionsList').innerHTML = data.recent.length
-    ? data.recent.map((t) => `<div class="transaction-row"><span class="transaction-icon">${t.kind === 'credit' ? '↙' : '↗'}</span><span><b>${esc(t.merchant)}</b><small>${esc(t.fromStatement ? `${shortDate(t.receivedAt)} · from statement` : when(t.receivedAt))} · ${esc(accountName(t))}</small></span><strong class="${t.kind === 'credit' ? 'positive' : ''}">${t.kind === 'credit' ? '+' : '−'}${esc(money(t.amountPaise))}</strong></div>`).join('')
+    ? data.recent.map((t) => `<div class="transaction-row"><span class="transaction-icon">${t.kind === 'credit' ? '↙' : '↗'}</span><span><b>${esc(t.merchant)}</b><small>${esc(t.fromStatement ? `${shortDate(t.receivedAt)} · from statement` : when(t.receivedAt))} · ${esc(accountName(t))}${t.cardBill ? ' · card bill, not counted as spending' : ''}</small></span><strong class="${t.kind === 'credit' ? 'positive' : ''}">${t.kind === 'credit' ? '+' : '−'}${esc(money(t.amountPaise))}</strong></div>`).join('')
     : empty('No transactions yet. They appear here as bank SMS arrive.');
 }
 

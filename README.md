@@ -83,6 +83,16 @@ How it's combined:
 - **CAS check** in the portfolio panel lists each ISIN where your CDSL emails and the CAS disagree (emails vs CAS units). The CAS figure is the one used.
 - Mutual fund folios held outside demat aren't read from the CDSL CAS; use the CAMS+KFintech upload for those.
 
+### Credit cards (SBI Card, Axis): email alerts
+
+SBI Card ("Transaction Alert for SBI … Card") and Axis Bank ("INR … spent on credit card no. XX…") email every card spend. The Gmail script sends each one to `POST /api/ingest/sms` as `{ email_text, received_at }` (the Shortcut's `{ sms_text }` is unchanged). The server keeps only the amount, the card's last 4 digits, the merchant and the time; the email itself is discarded.
+
+- Card spends count as spending, under their own card in **Balances** (this month's spend; no balance).
+- Paying a card bill from a bank account (a debit to SBI Card, Axis credit card or CRED) is not spending, so purchases aren't counted twice. It still lowers the bank balance and is marked "card bill" in the activity list.
+- Only spend alerts are read; payment-received and other card emails are skipped.
+
+Setup: paste the latest script and run `setup` in each Gmail account that receives card alerts. Card alerts are sent by every copy, including ones with `STATEMENTS_ONLY` = `yes`, so for an account that only gets card alerts (e.g. Axis's), create a copy with `DHAN_URL`, `DHAN_TOKEN` and `STATEMENTS_ONLY` = `yes`. The first run sends the last 6 months of alerts, then each new one. `listCardEmails` shows what the search finds; if your bank's emails look different, set `CARD_QUERY` (Script properties); a new alert format also needs a pattern in `lib/card-alerts.js`.
+
 ### Bank statements (ICICI, HDFC): checking the SMS
 
 SMS alerts are the daily source, but some transactions never send one and some SMS are misread. The monthly e-statements fix that. The same Gmail script finds the ICICI "ICICI Bank Statement from …" and HDFC "HDFC Bank Combined Email Statement …" emails and sends their PDF attachments to `POST /api/ingest/statement` (Python, pdfminer). The PDFs travel still locked; the server opens them with passwords kept only in Vercel, reads each savings account's rows and discards the PDF. It stores, per account and month (`dhan:statements`): the last 4 digits, the period, opening and closing balance, and each row's date, debit/credit, amount, running balance and the payee's name. No account numbers, UPI IDs, references or addresses.

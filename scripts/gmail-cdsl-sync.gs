@@ -1,5 +1,5 @@
 /**
- * Dhan Daily: send CDSL demat transaction emails and monthly bank statements from Gmail to the dashboard.
+ * Dhan Daily: send CDSL demat emails, monthly statements and credit card alerts from Gmail to the dashboard.
  *
  * Runs inside your own Google account (script.google.com), so no Google Cloud project, API keys or
  * third-party service is involved. It only reads:
@@ -7,6 +7,7 @@
  *   - ICICI ("ICICI Bank Statement from …") and HDFC ("HDFC Bank Combined Email Statement …")
  *     statement emails, of which it sends only the PDF attachments
  *   - CDSL's monthly Consolidated Account Statement (CAS) emails, PDF attachment only
+ *   - SBI Card ("Transaction Alert …") and Axis Bank ("… spent on credit card …") spend alerts
  * and only sends them to your dashboard. PDFs stay locked in transit: the dashboard opens them with
  * passwords kept in Vercel (STATEMENT_PASSWORD_ICICI / STATEMENT_PASSWORD_HDFC / STATEMENT_PASSWORD_CAS).
  *
@@ -14,10 +15,12 @@
  *   1. Project Settings → Script properties:
  *        DHAN_URL    https://<your-app>.vercel.app
  *        DHAN_TOKEN  the same value as INGEST_TOKEN in Vercel
- *        STATEMENTS_ONLY  yes   (only in a second Gmail account that gets bank statements but not
- *                               the CDSL emails, so it doesn't report a CDSL sync it never did)
+ *        STATEMENTS_ONLY  yes   (only in another Gmail account that doesn't get the CDSL emails, so
+ *                               it doesn't report a CDSL sync it never did; it still sends any bank
+ *                               statements and credit card alerts it finds)
  *        CAS_QUERY   optional Gmail search for the CAS emails, if CAS_QUERY below doesn't find them
  *                    (run listCasEmails to check)
+ *        CARD_QUERY  optional Gmail search for credit card alerts (run listCardEmails to check)
  *   2. Run setup() once and approve the permissions. It processes your past emails (in batches)
  *      and schedules syncAll() to run every hour.
  */
@@ -30,6 +33,11 @@ const MAX_STATEMENT_EMAILS_PER_RUN = 6; // each PDF takes a few seconds to read
 // candidate; the dashboard skips PDFs that aren't a CAS. Override with the CAS_QUERY property.
 const CAS_QUERY = 'has:attachment filename:pdf {from:cdslstatement.com from:cdslindia.co.in from:cdslindia.com}';
 const CAS_FIRST_RUN = 'newer_than:1y'; // the latest CAS is the one that counts; skip years of old ones
+// Credit card spend alerts. The dashboard reads SBI Card and Axis Bank formats and skips other
+// emails the search happens to match. Override with the CARD_QUERY property.
+const CARD_QUERY = '{subject:"Transaction Alert" subject:"spent on credit card"} {from:sbicard.com from:axisbank.com from:axis.bank.in}';
+const CARD_FIRST_RUN = 'newer_than:6m';
+const MAX_CARD_EMAILS_PER_RUN = 100;
 
 function setup() {
   ScriptApp.getProjectTriggers()
@@ -54,6 +62,7 @@ function syncAll() {
       syncCasEmails(props, base, token);
     }
     syncStatementEmails(props, base, token);
+    syncCardEmails(props, base, token);
   } finally {
     lock.releaseLock();
   }
@@ -102,7 +111,7 @@ function syncCdslEmails(props, base, token) {
 
   post(base, token, '/api/ingest/cdsl', { ping: true });
   const left = emails.length - batch.length;
-  console.log(`Sent ${batch.length} CDSL email(s): ${added} new transaction(s), ${pledges} pledge notice(s) skipped, ${unreadable} unreadable.${left ? ` ${left} older email(s) left for the next run.` : ''}`);
+  console.log(`Sent ${batch.length} CDSL email(s): ${added} new transaction(s), ${pledges} pledge notice(s) skipped, ${unreadable} unreadable.${left ? ` ${left} more email(s) left for the next run.` : ''}`);
 }
 
 function syncStatementEmails(props, base, token) {
@@ -133,7 +142,7 @@ function syncStatementEmails(props, base, token) {
     `Read ${batch.length} statement email(s): ${imported.length} statement(s) imported${imported.length ? `:\n  ${imported.join('\n  ')}` : '.'}`,
     locked.length ? `${locked.length} PDF(s) still locked. Dashboard says: ${lockedReason}\nAfter fixing it in Vercel and redeploying, run resetStatements and then syncAll:\n  ${locked.join('\n  ')}` : '',
     skipped ? `${skipped} other PDF(s) skipped (not a savings account statement).` : '',
-    left ? `${left} older statement email(s) left for the next run.` : '',
+    left ? `${left} more statement email(s) left for the next run.` : '',
   ].filter(Boolean).join('\n'));
 }
 
@@ -170,8 +179,33 @@ function syncCasEmails(props, base, token) {
     `Read ${batch.length} CDSL CAS email(s): ${imported.length} CAS imported${imported.length ? `:\n  ${imported.join('\n  ')}` : '.'}`,
     locked.length ? `${locked.length} CAS PDF(s) still locked. Dashboard says: ${lockedReason}\nAdd STATEMENT_PASSWORD_CAS in Vercel (your PAN in capitals), redeploy, then run resetCas and syncAll:\n  ${locked.join('\n  ')}` : '',
     skipped ? `${skipped} other CDSL PDF(s) skipped (not a CAS).` : '',
-    left ? `${left} older CAS email(s) left for the next run.` : '',
+    left ? `${left} more CAS email(s) left for the next run.` : '',
   ].filter(Boolean).join('\n'));
+}
+
+// Credit card spend alerts (SBI Card, Axis). Each becomes one spending transaction on the dashboard.
+function syncCardEmails(props, base, token) {
+  const query = props.getProperty('CARD_QUERY') || CARD_QUERY;
+  const emails = newEmails(props.getProperty('LAST_CARD_MS') ? query : `${query} ${CARD_FIRST_RUN}`, props, 'LAST_CARD_MS');
+  const batch = emails.slice(0, MAX_CARD_EMAILS_PER_RUN);
+  let added = 0;
+  let duplicates = 0;
+  let skipped = 0;
+  for (const message of batch) {
+    const response = post(base, token, '/api/ingest/sms', {
+      email_text: `${message.getSubject()}\n${message.getPlainBody()}`.slice(0, 20000),
+      received_at: message.getDate().toISOString(),
+    });
+    const status = response.getResponseCode();
+    if (status === 201) added += 1;
+    else if (status === 200) duplicates += 1;
+    else if (status === 422) skipped += 1; // not a spend alert (e.g. a payment received notice)
+    else throw new Error(`Dashboard answered ${status}: ${response.getContentText().slice(0, 200)}`); // retried next run
+    props.setProperty('LAST_CARD_MS', String(message.getDate().getTime()));
+  }
+  if (!batch.length) return;
+  const left = emails.length - batch.length;
+  console.log(`Sent ${batch.length} credit card email(s): ${added} new spend(s), ${duplicates} already recorded, ${skipped} not a spend alert.${left ? ` ${left} more left for the next run.` : ''}`);
 }
 
 function post(base, token, path, body) {
@@ -319,6 +353,22 @@ function listCasEmails() {
     if (pdfs.length) lines.push(`${m.getDate().toISOString().slice(0, 10)}  ${m.getFrom()}  "${m.getSubject()}"  ${pdfs.join(', ')}`);
   }));
   console.log(lines.length ? `The CAS search finds:\n${lines.join('\n')}` : `No emails match: ${query}\nFind one CAS email in Gmail and set CAS_QUERY (Script properties) to a search that matches it, e.g. from:<sender> has:attachment filename:pdf`);
+}
+
+/** Optional: send the last 6 months of credit card alerts again. Ones already recorded are ignored. */
+function resetCards() {
+  PropertiesService.getScriptProperties().deleteProperty('LAST_CARD_MS');
+}
+
+/** Check which emails the credit card search finds (date, sender, subject), without sending anything. */
+function listCardEmails() {
+  const props = PropertiesService.getScriptProperties();
+  const query = props.getProperty('CARD_QUERY') || CARD_QUERY;
+  const lines = [];
+  GmailApp.search(`${query} ${CARD_FIRST_RUN}`, 0, 20).forEach((t) => t.getMessages().forEach((m) => {
+    lines.push(`${m.getDate().toISOString().slice(0, 10)}  ${m.getFrom()}  "${m.getSubject()}"`);
+  }));
+  console.log(lines.length ? `The credit card search finds (latest 20 threads):\n${lines.join('\n')}` : `No emails match: ${query}\nFind one card alert in Gmail and set CARD_QUERY (Script properties) to a search that matches it.`);
 }
 
 /** Optional: send every bank statement again (e.g. after adding a statement password). Re-sent statements replace the stored copy. */
