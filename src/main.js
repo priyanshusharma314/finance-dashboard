@@ -60,6 +60,7 @@ function renderHero(data) {
   $('#heroReceived').textContent = moneyRound(totals.receivedPaise);
   $('#heroCount').textContent = String(totals.count);
 
+  renderSplit(data);
   const trend = $('#heroTrend');
   const diff = totals.spentPaise - totals.lastMonthToDatePaise;
   if (!totals.lastMonthToDatePaise) {
@@ -69,6 +70,20 @@ function renderHero(data) {
     trend.className = `trend ${diff > 0 ? 'warning' : 'positive'}`;
     trend.innerHTML = `${diff > 0 ? '↑' : '↓'} ${esc(moneyRound(Math.abs(diff)))} <span>${diff > 0 ? 'more' : 'less'} than this point last month</span>`;
   }
+}
+
+// This month's spending split: bank accounts vs credit cards (card bills paid from a bank are in neither).
+function renderSplit(data) {
+  const { spentPaise, bankSpentPaise = 0, cardSpentPaise = 0 } = data.totals;
+  const split = $('#heroSplit');
+  if (!spentPaise || !cardSpentPaise) { split.innerHTML = ''; return; }
+  const pctOf = (paise) => Math.round((paise / spentPaise) * 100);
+  const perCard = data.accounts.filter((a) => a.card && a.spentPaise).map((a) => `${a.bank.replace(' Card', '')} ${moneyRound(a.spentPaise)}`).join(', ');
+  split.innerHTML = `<div class="split-bar"><span class="bank" data-pct="${(bankSpentPaise / spentPaise) * 100}"></span><span class="card" data-pct="${(cardSpentPaise / spentPaise) * 100}"></span></div>`
+    + `<p><i class="bank"></i>Bank accounts <b>${esc(moneyRound(bankSpentPaise))}</b> <span>${pctOf(bankSpentPaise)}% of ${esc(moneyRound(spentPaise))}</span></p>`
+    + `<p><i class="card"></i>Credit cards <b>${esc(moneyRound(cardSpentPaise))}</b> <span>${pctOf(cardSpentPaise)}%${perCard ? ` · ${esc(perCard)}` : ''}</span></p>`
+    + (data.totals.cardBillsPaise ? `<p><span>Card bills paid from bank accounts: ${esc(moneyRound(data.totals.cardBillsPaise))}, not counted again</span></p>` : '');
+  split.querySelectorAll('[data-pct]').forEach((bar) => { bar.style.width = `${bar.dataset.pct}%`; });
 }
 
 function renderMetrics(data) {
@@ -128,16 +143,24 @@ function balanceBasis(a) {
 function cardLimitLine(a, cards = []) {
   const c = cards.find((x) => x.issuer === a.bank);
   if (!c) return '';
-  const parts = [c.limitPaise !== null ? `Limit ${moneyRound(c.limitPaise)}${c.cards.length > 1 ? ' shared' : ''}` : 'Limit not set (CARD_LIMITS)'];
-  if (c.basis === 'alert') parts.push(`${moneyRound(c.availablePaise)} available · ${moneyRound(c.usedPaise)} used (${shortDate(c.asOf)})`);
-  else if (c.spentSincePaymentPaise !== null) parts.push(`${moneyRound(c.spentSincePaymentPaise)} spent since the ${shortDate(c.lastPaymentAt)} bill payment`);
-  else parts.push('no bill payment seen yet');
-  return `<small>${esc(parts.join(' · '))}</small>`;
+  const all = c.cards.length > 1 ? ` (all ${c.cards.length} cards)` : '';
+  const limit = c.limitPaise !== null ? `Limit ${moneyRound(c.limitPaise)}${all}${c.availablePaise !== null ? ` · ${moneyRound(c.availablePaise)} available` : ''}` : 'Limit not set (CARD_LIMITS)';
+  const owed = c.owedPaise === null ? 'Owed unknown: no bill payment seen yet'
+    : c.basis === 'alert' ? `Owed: from the ${shortDate(c.asOf)} alert, with later spends and payments netted`
+    : `Owed: card spends since ${shortDate(c.since)} − ${moneyRound(c.paidPaise)} paid${c.lastPaymentAt ? ` (last ${shortDate(c.lastPaymentAt)})` : ''}`;
+  const unassigned = c === cards[0] && c.unassignedPaise ? `<small>${esc(moneyRound(c.unassignedPaise))} of card payments (e.g. CRED) couldn't be matched to a card</small>` : '';
+  return `<small>${esc(limit)}</small><small>${esc(owed)}</small>${unassigned}`;
+}
+
+// A card's balance is what you owe on it (shared by all of that issuer's cards).
+function cardOwed(a, cards = []) {
+  const owed = cards.find((x) => x.issuer === a.bank)?.owedPaise;
+  return owed == null ? '—' : `${owed > 0 ? '−' : ''}${money(owed)}`;
 }
 
 function renderAccounts(data) {
   $('#accountsList').innerHTML = data.accounts.length
-    ? data.accounts.map((a) => `<div class="account-row"><span class="bank-icon ${esc(a.bank.toLowerCase())}">${esc(a.bank[0])}</span><span class="account-name"><b>${esc(accountName(a))}</b><small>${a.card ? `This month: spent ${esc(moneyRound(a.spentPaise))}` : `This month: −${esc(moneyRound(a.spentPaise))} · +${esc(moneyRound(a.receivedPaise))}`}</small><small>${esc(balanceBasis(a))}</small>${a.card ? cardLimitLine(a, data.cards) : ''}</span><strong>${a.card ? `${a.spentPaise ? '−' : ''}${esc(moneyRound(a.spentPaise))}` : a.balancePaise !== null ? esc(money(a.balancePaise)) : '—'}</strong></div>`).join('')
+    ? data.accounts.map((a) => `<div class="account-row"><span class="bank-icon ${esc(a.bank.toLowerCase())}">${esc(a.bank[0])}</span><span class="account-name"><b>${esc(accountName(a))}</b><small>${a.card ? `This month: spent ${esc(moneyRound(a.spentPaise))}` : `This month: −${esc(moneyRound(a.spentPaise))} · +${esc(moneyRound(a.receivedPaise))}`}</small><small>${esc(balanceBasis(a))}</small>${a.card ? cardLimitLine(a, data.cards) : ''}</span><strong>${a.card ? esc(cardOwed(a, data.cards)) : a.balancePaise !== null ? esc(money(a.balancePaise)) : '—'}</strong></div>`).join('')
     : empty('Accounts appear here after their first SMS alert or bank statement.');
 }
 

@@ -10,6 +10,17 @@ function constantTimeEqual(left, right) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+// A card alert stored before its limit figures could be read gets them when the email is sent again
+// (resetCards in the Gmail script). The row is swapped by value, so concurrent pushes are safe.
+async function fillLimits(transaction) {
+  const stored = (await redis(['LRANGE', 'dhan:transactions', '0', '2999'])).result ?? [];
+  const old = stored.find((row) => row.includes(transaction.id) && JSON.parse(row).id === transaction.id);
+  if (!old || Number.isFinite(JSON.parse(old).availableLimitPaise)) return;
+  if (Number((await redis(['LREM', 'dhan:transactions', '1', old])).result) === 1) {
+    await redis(['LPUSH', 'dhan:transactions', JSON.stringify(transaction)]);
+  }
+}
+
 // POST /api/ingest/sms — accepts ICICI and HDFC alerts; the bank is detected from the message.
 //   { sms_text }                    an SMS forwarded by the iPhone Shortcut
 //   { email_text, received_at }     a credit card spend alert email (SBI Card, Axis) from the Gmail script
@@ -32,7 +43,10 @@ export default async function handler(request, response) {
     }
     const seenKey = `dhan:seen:${transaction.id}`;
     const alreadySeen = await redis(['GET', seenKey]);
-    if (alreadySeen.result) return response.status(200).json({ ok: true, duplicate: true });
+    if (alreadySeen.result) {
+      if (transaction.card && Number.isFinite(transaction.availableLimitPaise)) await fillLimits(transaction);
+      return response.status(200).json({ ok: true, duplicate: true });
+    }
 
     await Promise.all([
       // Card emails can be re-sent from the Gmail script months later, so remember them longer.

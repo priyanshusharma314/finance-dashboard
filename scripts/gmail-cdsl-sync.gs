@@ -33,9 +33,10 @@ const MAX_STATEMENT_EMAILS_PER_RUN = 6; // each PDF takes a few seconds to read
 // candidate; the dashboard skips PDFs that aren't a CAS. Override with the CAS_QUERY property.
 const CAS_QUERY = 'has:attachment filename:pdf {from:cdslstatement.com from:cdslindia.co.in from:cdslindia.com}';
 const CAS_FIRST_RUN = 'newer_than:1y'; // the latest CAS is the one that counts; skip years of old ones
-// Credit card spend alerts. The dashboard reads SBI Card and Axis Bank formats and skips other
-// emails the search happens to match. Override with the CARD_QUERY property.
-const CARD_QUERY = '{subject:"Transaction Alert" subject:"spent on credit card"} {from:sbicard.com from:axisbank.com from:axis.bank.in}';
+// Credit card spend alerts, found by their wording (SBI Card's body text, Axis's subject) so a
+// change of sender address doesn't stop them. The dashboard reads SBI Card and Axis Bank formats
+// and skips other emails the search happens to match. Override with the CARD_QUERY property.
+const CARD_QUERY = '{"spent on your SBI Credit Card ending" subject:"spent on credit card"}';
 const CARD_FIRST_RUN = 'newer_than:6m';
 const MAX_CARD_EMAILS_PER_RUN = 100;
 
@@ -369,6 +370,17 @@ function listCardEmails() {
     lines.push(`${m.getDate().toISOString().slice(0, 10)}  ${m.getFrom()}  "${m.getSubject()}"`);
   }));
   console.log(lines.length ? `The credit card search finds (latest 20 threads):\n${lines.join('\n')}` : `No emails match: ${query}\nFind one card alert in Gmail and set CARD_QUERY (Script properties) to a search that matches it.`);
+}
+
+/** Troubleshooting: logs the text the dashboard gets from the newest card alert, around "Limit". Sends nothing. */
+function showCardText() {
+  const query = PropertiesService.getScriptProperties().getProperty('CARD_QUERY') || CARD_QUERY;
+  const thread = GmailApp.search(`${query} ${CARD_FIRST_RUN}`, 0, 1)[0];
+  if (!thread) return console.log(`No emails match: ${query}`);
+  const message = thread.getMessages().pop();
+  const text = `${message.getSubject()}\n${message.getPlainBody()}`.replace(/\s+/g, ' ');
+  const at = text.search(/Limit/i);
+  console.log(`${message.getDate()}\n${at < 0 ? 'No "Limit" in the text. Start of the text:\n' + text.slice(0, 600) : text.slice(Math.max(0, at - 200), at + 300)}`);
 }
 
 /** Optional: send every bank statement again (e.g. after adding a statement password). Re-sent statements replace the stored copy. */

@@ -82,6 +82,15 @@
 .diff-row strong { color: var(--ink); text-align: right; }
 .muted { color: var(--muted); }
 #casCheck .statement { margin-top: 12px; }
+.hero-card { height: auto; min-height: 270px; }
+.spend-split { max-width: 560px; }
+.split-bar { display: flex; height: 8px; gap: 2px; margin: 4px 0 8px; border-radius: 3px; overflow: hidden; background: #3a3936; }
+.split-bar span { height: 100%; }
+.spend-split .bank { background: var(--mint); }
+.spend-split .card { background: #e5c958; }
+.spend-split p { margin: 0 0 4px; font: 500 12px 'DM Mono', monospace; color: var(--ink); }
+.spend-split p span { color: var(--muted); margin-right: 14px; }
+.spend-split p i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
 
 @media (max-width: 700px) {
   .statement-body { padding-left: 0; }
