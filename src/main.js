@@ -1,4 +1,5 @@
 import './theme.css';
+import { calm, countTo, EASE, grow, reveal, rise, smoothPath } from './motion.js';
 
 const $ = (selector) => document.querySelector(selector);
 const rupee = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -29,8 +30,6 @@ const shortDate = (iso) => {
 };
 const accountName = (a) => `${a.bank}${a.accountHint ? ` ••${a.accountHint}` : ''}`;
 const empty = (text) => `<p class="empty">${esc(text)}</p>`;
-// Sizes go through the DOM, not inline style attributes, so the page CSP can forbid inline styles.
-const sizeBars = (root, prop) => root.querySelectorAll('[data-pct]').forEach((el) => { el.style[prop] = `${el.dataset.pct}%`; });
 const short = (paise) => { // ₹1.2L, ₹45k, ₹900 for chart labels
   const r = paise / 100;
   return r >= 1e5 ? `₹${(r / 1e5).toFixed(r >= 1e6 ? 0 : 1)}L` : r >= 1e3 ? `₹${Math.round(r / 1e3)}k` : `₹${Math.round(r)}`;
@@ -46,6 +45,7 @@ function toast(message) {
 }
 
 function showLogin() {
+  revealed = false;
   $('#appView').hidden = true;
   $('#loginView').hidden = false;
   $('#password').value = '';
@@ -57,11 +57,30 @@ function showApp() {
   $('#appView').hidden = false;
 }
 
+// Show the dashboard; the first time, its panels fade up in reading order.
+let revealed = false;
+function enter() {
+  showApp();
+  if (revealed) return;
+  revealed = true;
+  reveal(document.querySelectorAll('#appView .topbar, #appView .panel'));
+}
+
+let animateNext = true; // grow bars, count figures and stagger rows on the first render after load or sign-in
+let animatePortfolio = true;
+let activeIssuer = null; // the open card in the wallet stack
+let monthly = [];
+let selectedMonth = null;
+let daily = { points: [], last: 0, days: [], month: '' };
+
+// Figures in elements that are re-created on every render count up only on the first one.
+const figure = (el, value, format) => (animateNext ? countTo(el, value, format) : (el.textContent = format(value)));
+
 function renderHero(data) {
   const { totals } = data;
   $('#monthLabel').textContent = data.monthLabel;
-  $('#heroSpent').textContent = moneyRound(totals.spentPaise);
-  $('#heroReceived').textContent = moneyRound(totals.receivedPaise);
+  countTo($('#heroSpent'), totals.spentPaise, moneyRound);
+  countTo($('#heroReceived'), totals.receivedPaise, moneyRound);
   $('#heroCount').textContent = String(totals.count);
 
   renderSplit(data);
@@ -82,89 +101,134 @@ function renderSplit(data) {
   const split = $('#heroSplit');
   if (!spentPaise || !cardSpentPaise) { split.innerHTML = ''; return; }
   const pctOf = (paise) => Math.round((paise / spentPaise) * 100);
-  split.innerHTML = `<div class="split-bar"><span class="bank" data-pct="${(bankSpentPaise / spentPaise) * 100}"></span><span class="card" data-pct="${(cardSpentPaise / spentPaise) * 100}"></span></div>`
+  split.innerHTML = `<div class="split-bar"><span class="bank" data-grow data-pct="${(bankSpentPaise / spentPaise) * 100}" data-delay="250"></span><span class="card" data-grow data-pct="${(cardSpentPaise / spentPaise) * 100}" data-delay="380"></span></div>`
     + `<p><i class="bank"></i><span>Bank accounts</span><b>${esc(moneyRound(bankSpentPaise))}</b><em>${pctOf(bankSpentPaise)}%</em></p>`
     + `<p><i class="card"></i><span>Credit cards</span><b>${esc(moneyRound(cardSpentPaise))}</b><em>${pctOf(cardSpentPaise)}%</em></p>`
     + (data.totals.cardBillsPaise ? `<small class="split-note">Card bills paid from bank accounts (${esc(moneyRound(data.totals.cardBillsPaise))}) aren't counted again.</small>` : '');
-  sizeBars(split, 'width');
+  grow(split, animateNext);
 }
 
 function renderMetrics(data) {
   const withBalance = data.accounts.filter((a) => a.balancePaise !== null);
   if (withBalance.length) {
-    $('#balanceValue').textContent = moneyRound(withBalance.reduce((s, a) => s + a.balancePaise, 0));
+    countTo($('#balanceValue'), withBalance.reduce((s, a) => s + a.balancePaise, 0), moneyRound);
     $('#balanceNote').textContent = withBalance.length === 1
       ? `${accountName(withBalance[0])} · ${balanceBasis(withBalance[0])}`
       : `${withBalance.length} accounts · SMS and bank statements`;
   } else {
-    $('#balanceValue').textContent = '—';
+    countTo($('#balanceValue'), null);
     $('#balanceNote').textContent = 'Appears once an SMS includes “Avl bal” or a statement arrives';
   }
 
-  $('#todayValue').textContent = moneyRound(data.totals.spentTodayPaise);
+  countTo($('#todayValue'), data.totals.spentTodayPaise, moneyRound);
   $('#todayNote').textContent = new Date().toLocaleDateString('en-IN', { timeZone: IST, weekday: 'long', day: 'numeric', month: 'short' });
 
   if (data.biggest) {
-    $('#biggestValue').textContent = moneyRound(data.biggest.amountPaise);
+    countTo($('#biggestValue'), data.biggest.amountPaise, moneyRound);
     $('#biggestNote').textContent = `${data.biggest.merchant} · ${shortDate(data.biggest.receivedAt)}`;
   } else {
-    $('#biggestValue').textContent = '—';
+    countTo($('#biggestValue'), null);
     $('#biggestNote').textContent = 'No spending this month yet';
   }
 }
 
+// This month's spending per day as a smooth line. Square-root scale: one big SIP/rent day would otherwise
+// flatten every normal day to nothing. Hover or drag across it to read any day.
 function renderChart(data) {
   $('#chartTitle').textContent = data.monthLabel;
-  // Square-root scale: one big SIP/rent day would otherwise flatten every normal day to nothing.
-  const max = Math.sqrt(Math.max(...data.daily.map((d) => d.spentPaise), 1));
-  const todayIndex = data.daily.findIndex((d) => d.future) - 1;
+  const days = data.daily;
+  const n = days.length;
+  const future = days.findIndex((d) => d.future);
+  const last = future < 0 ? n - 1 : Math.max(future - 1, 0);
+  const max = Math.sqrt(Math.max(...days.map((d) => d.spentPaise), 1));
+  const x = (i) => (n > 1 ? (i / (n - 1)) * 100 : 50);
+  const points = days.slice(0, last + 1).map((d, i) => [x(i), 37 - (Math.sqrt(d.spentPaise) / max) * 33]);
+  const line = smoothPath(points);
+  const area = points.length > 1 ? `${line} L${points.at(-1)[0].toFixed(2)},40 L0,40 Z` : '';
+  daily = { points, last, days, month: data.monthLabel.slice(0, 3) };
   const chart = $('#spendChart');
-  chart.innerHTML = data.daily.map((d, i) => {
-    const label = d.day === 1 || d.day % 5 === 0 ? `<small>${d.day}</small>` : '<small>&nbsp;</small>';
-    const cls = ['bar', d.future ? 'future' : '', i === todayIndex || (todayIndex < 0 && i === data.daily.length - 1) ? 'current' : ''].join(' ');
-    return `<div class="bar-wrap" title="${esc(`${d.day}: ${moneyRound(d.spentPaise)}`)}"><span class="${cls}" data-pct="${d.spentPaise ? Math.max(3, Math.round((Math.sqrt(d.spentPaise) / max) * 100)) : 1}"></span>${label}</div>`;
-  }).join('');
-  // Heights set through the DOM (not inline style attributes) so the page CSP can forbid inline styles.
-  sizeBars(chart, 'height');
+  chart.innerHTML = '<div class="daily-stage">'
+    + `<div class="daily-plot" data-grow data-clip data-delay="200"><svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="dailyFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="fill-top"></stop><stop offset="1" class="fill-bottom"></stop></linearGradient></defs><path class="daily-area" d="${area}" fill="url(#dailyFill)"></path><path class="daily-line" d="${line}"></path></svg></div>`
+    + '<span class="daily-guide"></span><span class="daily-dot"></span></div>'
+    + `<div class="daily-axis">${days.map((d, i) => (d.day === 1 || d.day % 5 === 0 ? `<span data-left="${x(i).toFixed(2)}">${d.day}</span>` : '')).join('')}</div>`;
+  chart.querySelectorAll('[data-left]').forEach((label) => { label.style.left = `${label.dataset.left}%`; });
+  grow(chart, animateNext);
+  pointDaily(last, true);
 }
 
-// Six months of spending, bank accounts and cards stacked; the value is printed on the current month.
+function pointDaily(index, resting = false) {
+  const { points, days } = daily;
+  const chart = $('#spendChart');
+  const dot = chart.querySelector('.daily-dot');
+  if (!points.length || !dot) return;
+  const i = Math.max(0, Math.min(index, points.length - 1));
+  const [px, py] = points[i];
+  dot.style.left = `${px}%`;
+  dot.style.top = `${(py / 40) * 100}%`;
+  chart.querySelector('.daily-guide').style.left = `${px}%`;
+  chart.classList.toggle('scrubbing', !resting);
+  const d = days[i];
+  $('#dailyReadout').innerHTML = `${esc(resting ? 'Today' : `${d.day} ${daily.month}`)} <b>${esc(moneyRound(d.spentPaise))}</b>`;
+}
+
+// Six months of spending, bank accounts and cards stacked. Tap a month for its breakdown.
+const monthName = (key) => new Date(`${key}-15T12:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: IST, month: 'long', year: 'numeric' });
 function renderMonthly(data) {
-  const months = data.monthly ?? [];
-  const max = Math.max(...months.map((m) => m.spentPaise), 1);
+  monthly = data.monthly ?? [];
+  if (!monthly.some((m) => m.month === selectedMonth)) selectedMonth = monthly.at(-1)?.month ?? null;
+  const max = Math.max(...monthly.map((m) => m.spentPaise), 1);
   const chart = $('#monthlyChart');
-  chart.innerHTML = months.map((m) => {
+  chart.innerHTML = monthly.map((m, i) => {
     const of = (paise) => (m.spentPaise ? ((paise / m.spentPaise) * 100).toFixed(2) : 0);
-    const tip = `${m.label}: ${moneyRound(m.spentPaise)} (bank ${moneyRound(m.bankSpentPaise)}, cards ${moneyRound(m.cardSpentPaise)})`;
-    return `<div class="month${m.current ? ' current' : ''}" title="${esc(tip)}"><b>${m.spentPaise ? esc(m.current ? moneyRound(m.spentPaise) : short(m.spentPaise)) : ''}</b>`
-      + `<div class="month-track"><div class="month-bar" data-pct="${m.spentPaise ? Math.max(2, (m.spentPaise / max) * 100).toFixed(2) : 0}"><span class="card" data-pct="${of(m.cardSpentPaise)}"></span><span class="bank" data-pct="${of(m.bankSpentPaise)}"></span></div></div>`
-      + `<small>${esc(m.label)}</small></div>`;
+    const on = m.month === selectedMonth;
+    return `<button type="button" class="month${m.current ? ' current' : ''}${on ? ' selected' : ''}" data-month="${esc(m.month)}" aria-pressed="${on}" aria-label="${esc(`${monthName(m.month)}: ${moneyRound(m.spentPaise)}`)}">`
+      + `<b>${m.spentPaise ? esc(m.current ? moneyRound(m.spentPaise) : short(m.spentPaise)) : ''}</b>`
+      + `<span class="month-track"><span class="month-bar" data-grow data-dim="height" data-pct="${m.spentPaise ? Math.max(2, (m.spentPaise / max) * 100).toFixed(2) : 0}" data-delay="${120 + i * 70}">`
+      + `<span class="card" data-now="${of(m.cardSpentPaise)}"></span><span class="bank" data-now="${of(m.bankSpentPaise)}"></span></span></span>`
+      + `<small>${esc(m.label)}</small></button>`;
   }).join('');
-  sizeBars(chart, 'height');
+  chart.querySelectorAll('[data-now]').forEach((el) => { el.style.height = `${el.dataset.now}%`; });
+  grow(chart, animateNext);
+  showMonth();
 }
 
-// This month's spending per account as a donut (SVG attributes, so no inline styles).
+function showMonth() {
+  const m = monthly.find((x) => x.month === selectedMonth);
+  $('#monthReadout').innerHTML = m
+    ? `<b>${esc(monthName(m.month))}</b><strong>${esc(moneyRound(m.spentPaise))}</strong><span><i class="bank"></i>Bank ${esc(moneyRound(m.bankSpentPaise))}</span><span><i class="card"></i>Cards ${esc(moneyRound(m.cardSpentPaise))}</span>`
+    : '';
+}
+
+// This month's spending per account as a donut drawn segment by segment (SVG attributes, no inline styles).
 function renderPaidFrom(data) {
   const parts = data.accounts.filter((a) => a.spentPaise > 0).sort((a, b) => b.spentPaise - a.spentPaise);
   const total = parts.reduce((s, a) => s + a.spentPaise, 0);
   const box = $('#paidFrom');
   if (!total) { box.innerHTML = empty('No spending recorded this month yet.'); return; }
   let offset = 25; // start at 12 o'clock; the circle's circumference is 100
+  let before = 0;
   const gap = parts.length > 1 ? 0.8 : 0;
   const rings = parts.map((a, i) => {
     const share = (a.spentPaise / total) * 100;
-    const ring = `<circle class="seg seg-${i % 6}" cx="21" cy="21" r="15.915" stroke-dasharray="${Math.max(share - gap, 0.3).toFixed(2)} ${(100 - Math.max(share - gap, 0.3)).toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"><title>${esc(`${accountName(a)}: ${moneyRound(a.spentPaise)}`)}</title></circle>`;
+    const length = Math.max(share - gap, 0.3);
+    const ring = `<circle class="seg seg-${i % 6}" cx="21" cy="21" r="15.915" stroke-dasharray="${length.toFixed(2)} ${(100 - length).toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" data-grow data-dash="${length.toFixed(2)} ${(100 - length).toFixed(2)}" data-delay="${Math.round(200 + before * 8)}"><title>${esc(`${accountName(a)}: ${moneyRound(a.spentPaise)}`)}</title></circle>`;
     offset -= share;
+    before += share;
     return ring;
   }).join('');
-  box.innerHTML = `<div class="donut"><svg viewBox="0 0 42 42" role="img" aria-label="Spending by account"><circle class="donut-track" cx="21" cy="21" r="15.915"></circle>${rings}</svg><div class="donut-centre"><b>${esc(short(total))}</b><small>${parts.length} account${parts.length === 1 ? '' : 's'}</small></div></div>`
+  box.innerHTML = `<div class="donut"><svg viewBox="0 0 42 42" role="img" aria-label="Spending by account"><circle class="donut-track" cx="21" cy="21" r="15.915"></circle>${rings}</svg><div class="donut-centre"><b class="figure" id="donutTotal">${esc(short(total))}</b><small>${parts.length} account${parts.length === 1 ? '' : 's'}</small></div></div>`
     + `<ul class="donut-legend">${parts.map((a, i) => `<li><i class="seg-${i % 6}"></i><span>${esc(accountName(a))}</span><b>${esc(moneyRound(a.spentPaise))}</b><em>${Math.round((a.spentPaise / total) * 100)}%</em></li>`).join('')}</ul>`;
+  grow(box, animateNext);
+  figure($('#donutTotal'), total, short);
+  rise(box.querySelector('.donut-legend'), animateNext);
 }
 
 function renderMerchants(data) {
-  $('#merchantList').innerHTML = data.topMerchants.length
+  const list = $('#merchantList');
+  list.innerHTML = data.topMerchants.length
     ? data.topMerchants.map((m, i) => `<div class="merchant"><span class="rank">${i + 1}</span><span class="merchant-name"><b>${esc(m.merchant)}</b><small>${m.count} payment${m.count === 1 ? '' : 's'}</small></span><strong>${esc(moneyRound(m.spentPaise))}</strong></div>`).join('')
     : empty('No spending recorded this month yet.');
+  rise(list, animateNext);
 }
 
 // Where an account's balance comes from: "statement to 30 Nov + 3 SMS" or "SMS, 5 Dec 10:12".
@@ -192,7 +256,7 @@ const issuerTint = (bank) => {
   return ['sbi', 'axis', 'icici', 'hdfc'].includes(key) ? key : 'other';
 };
 
-// One tile per card issuer: owed, limit used, available, this month's spend.
+// A wallet: one card per issuer, one open at a time and the rest as slim strips showing what's owed.
 function renderCards(data) {
   const cards = data.cards ?? [];
   const issuers = new Map();
@@ -202,38 +266,60 @@ function renderCards(data) {
     group.spentPaise += a.spentPaise;
     issuers.set(a.bank, group);
   }
-  $('#cardStack').innerHTML = issuers.size ? [...issuers.values()].map((g) => {
+  const groups = [...issuers.values()];
+  if (!groups.some((g) => g.bank === activeIssuer)) activeIssuer = groups[0]?.bank ?? null;
+  const stack = $('#cardStack');
+  stack.innerHTML = groups.length ? groups.map((g, i) => {
     const c = cards.find((x) => x.issuer === g.bank);
     const owed = c?.owedPaise ?? null;
     const limit = c?.limitPaise ?? null;
     const used = owed !== null && limit ? Math.min(100, (owed / limit) * 100) : 0;
     const available = c?.availablePaise ?? (owed !== null && limit !== null ? Math.max(limit - owed, 0) : null);
     const limitLine = limit === null ? 'Limit not set (CARD_LIMITS)' : `${available !== null ? `${moneyRound(available)} available of ` : 'Limit '}${moneyRound(limit)}`;
-    const hints = g.hints.length ? g.hints.map((h) => `••${h}`).join(' ') : '';
-    return `<article class="credit-card tint-${issuerTint(g.bank)}">`
-      + `<header><b>${esc(g.bank.replace(/\s*Card$/i, ''))}</b><span>${esc(hints)}</span></header>`
-      + `<p class="owed-label">Amount owed</p><p class="owed">${owed === null ? '—' : esc(money(owed))}</p>`
-      + `<div class="limit-bar"><span data-pct="${used.toFixed(2)}"></span></div>`
-      + `<p class="limit-line"><span>${esc(limitLine)}</span><span>This month ${esc(moneyRound(g.spentPaise))}</span></p>`
-      + `<small>${esc(cardBasis(c))}</small></article>`;
+    const on = g.bank === activeIssuer;
+    return `<article class="credit-card tint-${issuerTint(g.bank)}${on ? ' active' : ''}" tabindex="0" role="button" aria-expanded="${on}" data-issuer="${esc(g.bank)}"><i class="sweep" aria-hidden="true"></i>`
+      + `<header><span class="card-id"><b>${esc(g.bank.replace(/\s*Card$/i, ''))}</b><span class="digits">${esc(g.hints.map((h) => `••${h}`).join(' '))}</span></span><span class="peek">${owed === null ? '' : esc(money(owed))}</span></header>`
+      + `<div class="card-body"><div class="owed-row"><div><p class="owed-label">Amount owed</p><p class="owed figure" data-owed="${owed ?? ''}">${owed === null ? '—' : esc(money(owed))}</p></div>`
+      + `<div class="month-spend"><small>This month</small><b>${esc(moneyRound(g.spentPaise))}</b></div></div>`
+      + `<div class="limit-bar"><span data-grow data-pct="${used.toFixed(2)}" data-delay="${450 + i * 80}"></span></div>`
+      + `<p class="limit-line"><span>${esc(limitLine)}</span>${limit ? `<span>${Math.round(used)}% used</span>` : ''}</p>`
+      + `<small class="basis">${esc(cardBasis(c))}</small></div></article>`;
   }).join('') : empty('Cards appear after their first alert or statement email.');
-  sizeBars($('#cardStack'), 'width');
+  grow(stack, animateNext);
+  stack.querySelectorAll('.owed[data-owed]').forEach((el) => { if (el.dataset.owed) figure(el, Number(el.dataset.owed), money); });
   const unassigned = cards[0]?.unassignedPaise;
   $('#cardNote').textContent = unassigned ? `${moneyRound(unassigned)} of card payments (e.g. CRED) couldn't be matched to a card.` : '';
+}
+
+function openCard(card) {
+  if (!card || card.classList.contains('active')) return;
+  activeIssuer = card.dataset.issuer;
+  $('#cardStack').querySelectorAll('.credit-card').forEach((c) => {
+    const on = c === card;
+    c.classList.toggle('active', on);
+    c.setAttribute('aria-expanded', String(on));
+    if (!on) ['--rx', '--ry'].forEach((v) => c.style.removeProperty(v));
+  });
+  const bar = card.querySelector('.limit-bar span');
+  if (bar && !calm()) bar.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 900, delay: 180, easing: EASE, fill: 'backwards' });
 }
 
 function renderAccounts(data) {
   renderCards(data);
   const banks = data.accounts.filter((a) => !a.card);
-  $('#accountsList').innerHTML = banks.length
+  const list = $('#accountsList');
+  list.innerHTML = banks.length
     ? banks.map((a) => `<div class="account-row"><span class="bank-icon tint-${issuerTint(a.bank)}">${esc(a.bank[0])}</span><span class="account-name"><b>${esc(accountName(a))}</b><small>This month −${esc(moneyRound(a.spentPaise))} · +${esc(moneyRound(a.receivedPaise))}</small><small>${esc(balanceBasis(a))}</small></span><strong>${a.balancePaise !== null ? esc(money(a.balancePaise)) : '—'}</strong></div>`).join('')
     : empty('Accounts appear here after their first SMS alert or bank statement.');
+  rise(list, animateNext);
 }
 
 function renderActivity(data) {
-  $('#transactionsList').innerHTML = data.recent.length
+  const list = $('#transactionsList');
+  list.innerHTML = data.recent.length
     ? data.recent.map((t) => `<div class="transaction-row"><span class="transaction-icon ${t.kind === 'credit' ? 'in' : t.card ? 'card' : 'out'}">${t.kind === 'credit' ? '↙' : '↗'}</span><span class="transaction-name"><b>${esc(t.merchant)}</b><small>${esc(t.fromStatement ? `${shortDate(t.receivedAt)} · from statement` : when(t.receivedAt))} · ${esc(accountName(t))}${t.cardBill ? ' · card bill, not counted as spending' : ''}</small></span><strong class="${t.kind === 'credit' ? 'positive' : ''}">${t.kind === 'credit' ? '+' : '−'}${esc(money(t.amountPaise))}</strong></div>`).join('')
     : empty('No transactions yet. They appear here as bank SMS arrive.');
+  rise(list, animateNext);
 }
 
 // --- Portfolio --------------------------------------------------------------------------------
@@ -263,6 +349,7 @@ function renderSync(p) {
 }
 
 function renderPortfolioEmpty(p) {
+  countTo($('#portfolioValue'), null);
   $('#portfolioValue').textContent = p?.sync?.lastSyncAt ? 'No holdings yet' : 'Not set up yet';
   $('#portfolioTrend').textContent = '';
   $('#portfolioStats').innerHTML = '';
@@ -276,7 +363,7 @@ function renderPortfolio(p) {
   renderSync(p);
   if (!p.hasHoldings && !p.needsFix?.length) return renderPortfolioEmpty(p);
   const { totals } = p;
-  $('#portfolioValue').textContent = moneyRound(totals.valuePaise);
+  countTo($('#portfolioValue'), totals.valuePaise, moneyRound);
 
   const trend = $('#portfolioTrend');
   if (totals.dayChangePaise === null) {
@@ -293,8 +380,8 @@ function renderPortfolio(p) {
   $('#portfolioStats').innerHTML = stats.map(([label, value, cls]) => `<div><span>${esc(label)}</span><strong class="${cls}">${esc(value)}</strong></div>`).join('');
 
   const total = p.categories.reduce((s, c) => s + c.valuePaise, 0) || 1;
-  $('#allocationBar').innerHTML = p.categories.map((c, i) => `<span class="cat-${i % 4}" data-pct="${((c.valuePaise / total) * 100).toFixed(2)}" title="${esc(c.label)}"></span>`).join('');
-  sizeBars($('#allocationBar'), 'width');
+  $('#allocationBar').innerHTML = p.categories.map((c, i) => `<span class="cat-${i % 4}" data-grow data-delay="${200 + i * 90}" data-pct="${((c.valuePaise / total) * 100).toFixed(2)}" title="${esc(c.label)}"></span>`).join('');
+  grow($('#allocationBar'), animatePortfolio);
   $('#allocationLegend').innerHTML = p.categories.map((c, i) => `<span><i class="cat-${i % 4}"></i>${esc(c.label)} <b>${esc(pct(c.valuePaise / total))}</b></span>`).join('');
 
   $('#holdingsList').innerHTML = p.holdings.map((h) => {
@@ -315,6 +402,8 @@ function renderPortfolio(p) {
   if (p.priceChecks.funds?.ok === false || p.priceChecks.stocks?.ok === false) notes.push('The latest price download failed; showing the last known prices.');
   $('#portfolioNote').innerHTML = notes.join('<br />');
   renderCasCheck(p.dematCas);
+  rise($('#holdingsList'), animatePortfolio);
+  animatePortfolio = false;
 }
 
 // "GROWW INVEST TECH PRIVATE LIMITED" -> "Groww Invest Tech"
@@ -349,14 +438,17 @@ async function loadPortfolio() {
     if (!response.ok) throw new Error(data.error);
     renderPortfolio(data);
   } catch {
-    $('#portfolioValue').textContent = '—';
+    countTo($('#portfolioValue'), null);
     $('#portfolioNote').textContent = "Couldn't load your portfolio. Try Refresh.";
+  } finally {
+    $('#portfolio').classList.remove('is-loading');
   }
 }
 
 function clearPortfolio() {
   ['#portfolioStats', '#allocationBar', '#allocationLegend', '#holdingsList', '#portfolioNote', '#syncLine', '#casCheck'].forEach((s) => { $(s).innerHTML = ''; });
-  ['#portfolioValue', '#portfolioTrend'].forEach((s) => { $(s).textContent = '—'; });
+  countTo($('#portfolioValue'), null);
+  $('#portfolioTrend').textContent = '';
 }
 
 // --- SMS vs bank statements --------------------------------------------------------------------
@@ -413,25 +505,34 @@ function render(data) {
   renderAccounts(data);
   renderActivity(data);
   renderStatements(data);
+  $('#appView').classList.remove('is-loading');
+  animateNext = false;
   const hour = Number(new Date().toLocaleTimeString('en-GB', { timeZone: IST, hour: '2-digit', hourCycle: 'h23' }));
   $('#greeting').textContent = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   $('#updatedAt').textContent = `Updated ${new Date(data.generatedAt).toLocaleTimeString('en-IN', { timeZone: IST, hour: 'numeric', minute: '2-digit' })}`;
 }
 
 async function load({ quiet = false } = {}) {
+  // On a slow first load, show the dashboard's placeholders rather than a blank page.
+  const early = revealed ? null : setTimeout(enter, 150);
+  $('#refreshBtn').classList.add('busy');
   try {
     const response = await fetch('/api/dashboard', { headers: { Accept: 'application/json' } });
+    clearTimeout(early);
     if (response.status === 401) return showLogin();
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Could not load your data.');
-    showApp();
+    enter();
     render(data);
     await loadPortfolio();
     lastLoaded = Date.now();
     if (!quiet) toast('Up to date');
   } catch (error) {
-    showApp();
+    clearTimeout(early);
+    enter();
     toast(error.message || 'Could not load your data.');
+  } finally {
+    $('#refreshBtn').classList.remove('busy');
   }
 }
 
@@ -461,8 +562,13 @@ document.querySelectorAll('[data-action="logout"]').forEach((button) => button.a
   await fetch('/api/logout', { method: 'POST' }).catch(() => {});
   // Clear rendered figures so they aren't left in the page behind the login screen.
   ['#accountsList', '#cardStack', '#cardNote', '#transactionsList', '#merchantList', '#spendChart', '#monthlyChart', '#paidFrom', '#statementList', '#heroSplit'].forEach((s) => { $(s).innerHTML = ''; });
-  ['#heroSpent', '#heroReceived', '#heroCount', '#balanceValue', '#todayValue', '#biggestValue'].forEach((s) => { $(s).textContent = '—'; });
+  ['#heroSpent', '#heroReceived', '#balanceValue', '#todayValue', '#biggestValue'].forEach((s) => countTo($(s), null));
+  ['#heroCount', '#heroTrend', '#monthReadout', '#dailyReadout'].forEach((s) => { $(s).textContent = ''; });
   clearPortfolio();
+  animateNext = true;
+  animatePortfolio = true;
+  $('#appView').classList.add('is-loading');
+  $('#portfolio').classList.add('is-loading');
   showLogin();
 }));
 
@@ -551,6 +657,53 @@ $('#portfolio').addEventListener('click', async (event) => {
 });
 
 $('#refreshBtn').addEventListener('click', () => load());
+
+// Charts: tap a month for its breakdown; hover or drag across the daily line to read any day.
+$('#monthlyChart').addEventListener('click', (event) => {
+  const button = event.target.closest('.month');
+  if (!button) return;
+  selectedMonth = button.dataset.month;
+  $('#monthlyChart').querySelectorAll('.month').forEach((b) => {
+    b.classList.toggle('selected', b === button);
+    b.setAttribute('aria-pressed', String(b === button));
+  });
+  showMonth();
+});
+const dailyAt = (event) => {
+  const stage = $('#spendChart .daily-stage');
+  if (!stage || daily.days.length < 2) return;
+  const box = stage.getBoundingClientRect();
+  pointDaily(Math.round(((event.clientX - box.left) / box.width) * (daily.days.length - 1)));
+};
+$('#spendChart').addEventListener('pointermove', dailyAt);
+$('#spendChart').addEventListener('pointerdown', dailyAt);
+$('#spendChart').addEventListener('pointerleave', () => pointDaily(daily.last, true));
+
+// Wallet: open a card by tapping it (or Enter/Space); the open card tilts toward a mouse pointer.
+$('#cardStack').addEventListener('click', (event) => openCard(event.target.closest('.credit-card')));
+$('#cardStack').addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const card = event.target.closest('.credit-card');
+  if (!card) return;
+  event.preventDefault();
+  openCard(card);
+});
+$('#cardStack').addEventListener('pointermove', (event) => {
+  const card = event.target.closest('.credit-card.active');
+  const open = $('#cardStack .credit-card.active');
+  if (!card) { open?.style.removeProperty('--rx'); open?.style.removeProperty('--ry'); return; }
+  if (event.pointerType !== 'mouse' || calm()) return;
+  const box = card.getBoundingClientRect();
+  const x = (event.clientX - box.left) / box.width;
+  const y = (event.clientY - box.top) / box.height;
+  card.style.setProperty('--rx', `${((0.5 - y) * 7).toFixed(2)}deg`);
+  card.style.setProperty('--ry', `${((x - 0.5) * 9).toFixed(2)}deg`);
+  card.style.setProperty('--mx', `${(x * 100).toFixed(1)}%`);
+  card.style.setProperty('--my', `${(y * 100).toFixed(1)}%`);
+});
+$('#cardStack').addEventListener('pointerleave', () => {
+  $('#cardStack').querySelectorAll('.credit-card').forEach((c) => ['--rx', '--ry'].forEach((v) => c.style.removeProperty(v)));
+});
 
 $('.nav-links').addEventListener('click', (event) => {
   const button = event.target.closest('button[data-target]');

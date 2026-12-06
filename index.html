@@ -8,7 +8,7 @@
     <title>Dhan Daily</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&display=swap" rel="stylesheet" />
   </head>
   <body>
     <section class="login" id="loginView" hidden>
@@ -24,7 +24,7 @@
       </form>
     </section>
 
-    <main class="app-shell" id="appView" hidden>
+    <main class="app-shell is-loading" id="appView" hidden>
       <nav class="rail" aria-label="Sections">
         <span class="rail-mark" title="Dhan Kit">₹</span>
         <div class="nav-links">
@@ -46,7 +46,7 @@
           </div>
           <div class="header-actions">
             <span class="updated"><i class="live-dot"></i><span id="updatedAt">Loading…</span></span>
-            <button class="button secondary" id="refreshBtn">↻ Refresh</button>
+            <button class="button secondary" id="refreshBtn"><span class="spin" aria-hidden="true">↻</span> Refresh</button>
             <button class="button secondary mobile-only" data-action="logout">Sign out</button>
           </div>
         </header>
@@ -57,16 +57,16 @@
               <div class="hero-head">
                 <div>
                   <p class="eyebrow"><span id="monthLabel">This month</span> · spent so far</p>
-                  <h2 class="hero-total" id="heroSpent">—</h2>
+                  <h2 class="hero-total figure skel-text" id="heroSpent">—</h2>
                   <p class="trend" id="heroTrend"></p>
                 </div>
                 <div class="spend-split" id="heroSplit"></div>
               </div>
               <div class="stat-tiles">
-                <article class="stat"><p>Bank balance</p><h3 id="balanceValue">—</h3><small id="balanceNote"></small></article>
-                <article class="stat"><p>Received</p><h3 class="positive" id="heroReceived">—</h3><small><span id="heroCount">—</span> transactions this month</small></article>
-                <article class="stat"><p>Spent today</p><h3 id="todayValue">—</h3><small id="todayNote"></small></article>
-                <article class="stat"><p>Biggest expense</p><h3 id="biggestValue">—</h3><small id="biggestNote"></small></article>
+                <article class="stat"><p>Bank balance</p><h3 class="figure skel-text" id="balanceValue">—</h3><small id="balanceNote"></small></article>
+                <article class="stat"><p>Received</p><h3 class="figure positive skel-text" id="heroReceived">—</h3><small><span id="heroCount">—</span> transactions this month</small></article>
+                <article class="stat"><p>Spent today</p><h3 class="figure skel-text" id="todayValue">—</h3><small id="todayNote"></small></article>
+                <article class="stat"><p>Biggest expense</p><h3 class="figure skel-text" id="biggestValue">—</h3><small id="biggestNote"></small></article>
               </div>
             </section>
 
@@ -75,27 +75,28 @@
                 <div><p class="eyebrow">Last 6 months</p><h2>Spending flow</h2></div>
                 <div class="legend"><span><i class="bank"></i>Bank accounts</span><span><i class="card"></i>Credit cards</span></div>
               </div>
-              <div class="month-chart" id="monthlyChart"></div>
-              <div class="subhead"><h3>Daily · <span id="chartTitle">this month</span></h3></div>
-              <div class="spend-chart" id="spendChart"></div>
+              <div class="month-chart" id="monthlyChart"><div class="skel skel-chart"></div></div>
+              <p class="readout" id="monthReadout" aria-live="polite"></p>
+              <div class="subhead"><h3>Daily · <span id="chartTitle">this month</span></h3><p class="readout" id="dailyReadout"></p></div>
+              <div class="daily" id="spendChart"><div class="skel skel-daily"></div></div>
             </section>
 
             <div class="two-up">
               <section class="panel">
                 <div class="panel-head"><div><p class="eyebrow">This month</p><h2>Paid from</h2></div></div>
-                <div class="donut-wrap" id="paidFrom"></div>
+                <div class="donut-wrap" id="paidFrom"><div class="skel skel-donut"></div></div>
               </section>
               <section class="panel">
                 <div class="panel-head"><div><p class="eyebrow">Where it went</p><h2>Top merchants</h2></div></div>
-                <div class="merchant-list" id="merchantList"></div>
+                <div class="merchant-list" id="merchantList"><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
               </section>
             </div>
 
-            <section class="panel portfolio-panel" id="portfolio">
+            <section class="panel portfolio-panel is-loading" id="portfolio">
               <div class="panel-head">
                 <div>
                   <p class="eyebrow">Portfolio · funds &amp; stocks</p>
-                  <h2 class="big-figure" id="portfolioValue">—</h2>
+                  <h2 class="big-figure figure skel-text" id="portfolioValue">—</h2>
                   <p class="trend" id="portfolioTrend"></p>
                 </div>
                 <div class="panel-actions">
@@ -122,14 +123,14 @@
           <aside class="side-col">
             <section class="panel" id="accounts">
               <div class="panel-head"><div><p class="eyebrow">Credit cards</p><h2>My cards</h2></div></div>
-              <div class="card-stack" id="cardStack"></div>
+              <div class="card-stack" id="cardStack"><div class="skel skel-card"></div><div class="skel skel-strip"></div></div>
               <p class="fine-print" id="cardNote"></p>
               <div class="subhead"><h3>Bank accounts</h3></div>
-              <div id="accountsList"></div>
+              <div id="accountsList"><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
             </section>
             <section class="panel" id="activity">
               <div class="panel-head"><div><p class="eyebrow">Recent activity</p><h2>Transactions</h2></div></div>
-              <div id="transactionsList"></div>
+              <div id="transactionsList"><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
             </section>
           </aside>
         </div>
