@@ -115,6 +115,13 @@ def to_iso(text):
         return None
 
 
+def leading_date(text):
+    """The date a table line starts with. Older ICICI statements print the date and the mode
+    in one line ('25-07-2025 NET BANKING')."""
+    words = text.split()
+    return to_iso(words[0]) if words else None
+
+
 def long_date(text):
     """'October 01, 2026' -> '2026-10-01'."""
     match = re.match(r"([A-Za-z]+)\s+(\d{1,2}),\s*(\d{4})", text.strip())
@@ -185,7 +192,7 @@ def table_rows(lines, header_top, end_top, date_x, narration_x, columns, centred
     """date_x: date lines start left of this. narration_x: (left, right) of the narration column.
     columns: {'withdrawal': x1, 'deposit': x1, 'balance': x1}, the right edges of the header labels.
     centred: the narration is vertically centred on the date line (ICICI) rather than starting on it (HDFC)."""
-    dates = [l for l in lines if header_top + 2 < l["top"] < end_top and l["x0"] < date_x and to_iso(l["text"])]
+    dates = [l for l in lines if header_top + 2 < l["top"] < end_top and l["x0"] < date_x and leading_date(l["text"])]
     texts = sorted((l for l in lines if header_top + 2 < l["top"] < end_top and narration_x[0] <= l["x0"] < narration_x[1] - 5),
                    key=lambda l: l["top"])
     narrations = centred_blocks(dates, texts) if centred else [
@@ -199,7 +206,7 @@ def table_rows(lines, header_top, end_top, date_x, narration_x, columns, centred
             if abs(line["top"] - date_line["top"]) < 2.5 and line["x0"] > narration_x[1] - 5 and AMOUNT.match(line["text"]):
                 column = min(columns, key=lambda c: abs(columns[c] - line["x1"]))
                 amounts[column] = to_paise(line["text"])
-        rows.append({"date": to_iso(date_line["text"]), "withdrawal": amounts.get("withdrawal") or 0,
+        rows.append({"date": leading_date(date_line["text"]), "withdrawal": amounts.get("withdrawal") or 0,
                      "deposit": amounts.get("deposit") or 0, "balance": amounts.get("balance"), "narration": narration})
     return rows
 
@@ -386,7 +393,7 @@ def parse_cas(pages):
         if named:
             dp = " ".join(named.group(1).split())
         heading = re.match(r"HOLDING STATEMENT AS ON (\d{2}-\d{2}-\d{4})", text)
-        if not heading:
+        if not heading or "OTHER DETAILS" in text.upper():  # margin-pledge records, no balances
             i += 1
             continue
 
@@ -396,8 +403,12 @@ def parse_cas(pages):
         if end_index is None:
             warnings.append(f"{dp}: the holdings table has no Portfolio Value line.")
             break
-        end = stream[end_index]["top"]
-        section = [l for l in stream[i + 1:end_index] if start < l["top"] < end]
+        # The table ends at the Portfolio Value line, or earlier at an "(Other Details)" table of
+        # margin-pledge records for the same holdings (one row per pledge, all zero balances).
+        table_end = next((j for j in range(i + 1, end_index) if "OTHER DETAILS" in stream[j]["text"].upper()
+                          and stream[j]["text"].startswith("HOLDING STATEMENT")), end_index)
+        end = stream[table_end]["top"]
+        section = [l for l in stream[i + 1:table_end] if start < l["top"] < end]
         isins = [l for l in section if ISIN.match(l["text"]) and l["x0"] < 100]
         names = sorted((l for l in section if 95 <= l["x0"] <= 115 and l["x1"] < 245 and l["text"].isascii()), key=lambda l: l["top"])
         names = [n for n in names if not isins or n["top"] > isins[0]["top"] - 25]  # not the column headers
