@@ -1,0 +1,2 @@
+# Python dependencies for api/cas.py (CAS PDF parsing). The rest of the app is Node.
+casparser==0.7.4

@@ -26,7 +26,45 @@
 .bank-icon.hdfc { background: #dfe7f7; color: #24489b; }
 .empty { margin: 0; padding: 14px 0; border-top: 2px solid #4d4c47; color: var(--muted); font-size: 12px; }
 
+/* Portfolio */
+.portfolio-panel { margin-bottom: 16px; }
+.portfolio-panel h2 { font: 700 30px 'DM Mono', monospace; letter-spacing: -1.5px; margin: 4px 0 0; }
+.portfolio-panel .trend { margin: 8px 0 0; }
+.panel-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.panel-actions .button { padding: 8px 12px; font-size: 12px; }
+.sync-line { margin: -6px 0 14px; color: var(--muted); font: 500 11px 'DM Mono', monospace; line-height: 1.5; }
+.sync-line b { color: var(--ink); }
+#portfolioNote .remove-holding { font-size: 11px; text-decoration: underline; padding: 0; color: var(--ink); }
+.portfolio-stats { display: flex; gap: 28px; flex-wrap: wrap; margin: 0 0 16px; }
+.portfolio-stats span { display: block; color: var(--muted); font: 600 10px 'DM Mono', monospace; letter-spacing: 1px; text-transform: uppercase; }
+.portfolio-stats strong { font: 600 15px 'DM Mono', monospace; }
+.allocation:empty, .allocation-legend:empty { display: none; }
+.allocation .cat-0, .allocation-legend .cat-0 { background: #e5c958; }
+.allocation .cat-1, .allocation-legend .cat-1 { background: var(--mint); }
+.allocation .cat-2, .allocation-legend .cat-2 { background: var(--lav); }
+.allocation .cat-3, .allocation-legend .cat-3 { background: var(--peach); }
+.allocation-legend { justify-content: flex-start; gap: 18px; flex-wrap: wrap; }
+.allocation-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+.holding-row { gap: 12px; }
+.holding-name { min-width: 0; margin-right: auto; font-size: 12px; }
+.holding-name b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.holding-name small, .holding-figures small { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
+.holding-figures { text-align: right; white-space: nowrap; }
+.holding-figures strong { font: 500 13px 'DM Mono', monospace; }
+.holding-figures small { font-family: 'DM Mono', monospace; }
+.remove-holding { background: none; border: 0; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 4px; }
+.remove-holding:hover { color: var(--peach); }
+.link-button { background: none; border: 0; padding: 0; color: var(--ink); text-decoration: underline; font: inherit; cursor: pointer; }
+.setup-steps { margin: 0; padding: 14px 0 0 18px; border-top: 2px solid #4d4c47; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.setup-steps b { color: var(--ink); }
+.modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 8px; }
+.modal .button:disabled { opacity: .6; cursor: wait; }
+.modal .login-error { margin-top: 0; }
+.field-label input[type="file"] { padding: 8px; cursor: pointer; }
+
 @media (max-width: 700px) {
+  .portfolio-panel .panel-head { flex-direction: column; gap: 12px; }
+  .panel-actions { justify-content: flex-start; }
   .app-shell .content { margin-left: 0; width: 100%; }
   .mobile-only { display: inline-block; }
   .content > header .button { padding: 7px 10px; font-size: 12px; }

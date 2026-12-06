@@ -29,6 +29,7 @@
         <span class="brand"><span class="brand-mark">▦</span><span>DHAN<span class="brand-light">KIT</span></span></span>
         <div class="nav-links">
           <button class="nav-link active" data-target="top"><span>⌂</span> Overview</button>
+          <button class="nav-link" data-target="portfolio"><span>◩</span> Portfolio</button>
           <button class="nav-link" data-target="spending"><span>₹</span> Spending</button>
           <button class="nav-link" data-target="accounts"><span>▣</span> Accounts</button>
           <button class="nav-link" data-target="activity"><span>◷</span> Activity</button>
@@ -67,6 +68,26 @@
           <article class="metric-card"><div class="metric-icon lavender">↗</div><div><p>Biggest expense</p><h3 id="biggestValue">—</h3><small id="biggestNote"></small></div></article>
         </section>
 
+        <section class="panel portfolio-panel" id="portfolio">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">PORTFOLIO · FUNDS &amp; STOCKS</p>
+              <h2 id="portfolioValue">—</h2>
+              <p class="trend" id="portfolioTrend"></p>
+            </div>
+            <div class="panel-actions">
+              <button class="button secondary" data-open="stockDialog">+ Set holding</button>
+              <button class="button secondary" data-open="casDialog">⇪ Upload CAS</button>
+            </div>
+          </div>
+          <p class="sync-line" id="syncLine"></p>
+          <div class="portfolio-stats" id="portfolioStats"></div>
+          <div class="allocation" id="allocationBar"></div>
+          <div class="allocation-legend" id="allocationLegend"></div>
+          <div id="holdingsList"></div>
+          <p class="fine-print" id="portfolioNote"></p>
+        </section>
+
         <section class="dashboard-grid">
           <article class="panel spending-panel" id="spending">
             <div class="panel-head"><div><p class="eyebrow">DAILY SPEND</p><h2 id="chartTitle">This month</h2></div></div>
@@ -87,6 +108,38 @@
         </section>
       </section>
     </main>
+
+    <dialog id="casDialog">
+      <form class="modal" id="casForm">
+        <p class="eyebrow">MUTUAL FUNDS</p>
+        <h2>Upload your CAS</h2>
+        <p class="modal-copy">Only for funds held outside your demat account (funds bought on Groww are in demat and sync from your CDSL emails). Request it free at camsonline.com → Investors → Statements → <b>CAS – CAMS+KFintech</b>. Choose <b>Detailed</b> (it includes your cost), a period from your first investment to today, and set a PDF password. It's emailed within minutes and lists every fund you hold, wherever you bought it.</p>
+        <label class="field-label">CAS PDF<input type="file" id="casFile" accept="application/pdf,.pdf" required /></label>
+        <label class="field-label">PDF PASSWORD<input type="password" id="casPassword" autocomplete="off" maxlength="64" required /></label>
+        <p class="login-error" id="casError" role="alert"></p>
+        <div class="modal-actions">
+          <button type="button" class="button secondary" data-close>Cancel</button>
+          <button type="submit" class="button primary" id="casSubmit">Upload</button>
+        </div>
+        <p class="fine-print">The PDF and password are used once to read your holdings, then discarded. Only fund names, units and cost are saved. A new upload replaces the previous one.</p>
+      </form>
+    </dialog>
+
+    <dialog id="stockDialog">
+      <form class="modal" id="stockForm">
+        <p class="eyebrow">HOLDING</p>
+        <h2>Set a holding</h2>
+        <p class="modal-copy">Holdings come from your CDSL emails automatically. Use this when something is missing (bought before your email history) or to add your buy price. New CDSL transactions still add to or subtract from what you set here.</p>
+        <label class="field-label">TICKER OR ISIN<input type="text" id="stockSymbol" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" required /></label>
+        <label class="field-label">UNITS / SHARES YOU HOLD NOW<input type="text" id="stockQty" inputmode="decimal" autocomplete="off" required /></label>
+        <label class="field-label">AVERAGE BUY PRICE ₹ (OPTIONAL, FOR GAIN)<input type="text" id="stockAvg" inputmode="decimal" autocomplete="off" /></label>
+        <p class="login-error" id="stockError" role="alert"></p>
+        <div class="modal-actions">
+          <button type="button" class="button secondary" data-close>Cancel</button>
+          <button type="submit" class="button primary" id="stockSubmit">Save</button>
+        </div>
+      </form>
+    </dialog>
 
     <div class="toast" id="toast" role="status"></div>
     <script type="module" src="/src/main.js"></script>

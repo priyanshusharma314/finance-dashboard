@@ -122,6 +122,103 @@ function renderActivity(data) {
     : empty('No transactions yet. They appear here as bank SMS arrive.');
 }
 
+// --- Portfolio --------------------------------------------------------------------------------
+
+const units = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 3 });
+const price = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 4 });
+const pct = (ratio) => `${(ratio * 100).toFixed(Math.abs(ratio) < 0.1 ? 2 : 1)}%`;
+const signed = (paise) => `${paise > 0 ? '+' : paise < 0 ? '−' : ''}${moneyRound(Math.abs(paise))}`;
+const tone = (paise) => (paise > 0 ? 'positive' : paise < 0 ? 'warning' : '');
+const dayLabel = (isoDate) => (isoDate ? new Date(`${isoDate}T12:00:00+05:30`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—');
+
+const qtyLabel = (h) => `${units.format(h.units)} ${h.kind === 'stock' ? 'shares' : 'units'}`;
+const editButton = (h, label = '✎') => `<button class="remove-holding" data-edit-holding="${esc(h.isin)}" data-symbol="${esc(h.symbol || h.isin)}" data-units="${esc(h.units)}" title="Set units or buy price" aria-label="Edit ${esc(h.name)}">${label}</button>`;
+
+function renderSync(p) {
+  const s = p.sync;
+  const line = $('#syncLine');
+  if (!s?.lastSyncAt) {
+    line.innerHTML = '<b>Automatic sync is off.</b> Add the Gmail script so CDSL emails update your holdings (README → “Automatic demat sync from Gmail”).';
+    return;
+  }
+  const parts = [`⟳ Synced from your CDSL emails · checked ${esc(when(s.lastSyncAt))}`];
+  if (s.transactions) parts.push(`${s.transactions} transaction${s.transactions === 1 ? '' : 's'} since ${esc(shortDate(s.firstTransactionAt))}`);
+  if (s.unparsedEmails) parts.push(`<span class="warning">${s.unparsedEmails} email${s.unparsedEmails === 1 ? '' : 's'} couldn't be read</span>`);
+  line.innerHTML = parts.join(' · ');
+}
+
+function renderPortfolioEmpty(p) {
+  $('#portfolioValue').textContent = p?.sync?.lastSyncAt ? 'No holdings yet' : 'Not set up yet';
+  $('#portfolioTrend').textContent = '';
+  $('#portfolioStats').innerHTML = '';
+  $('#allocationBar').innerHTML = '';
+  $('#allocationLegend').innerHTML = '';
+  $('#holdingsList').innerHTML = `<ol class="setup-steps"><li><b>Automatic:</b> the Gmail script forwards CDSL's “Transactions In Your Demat Account” emails. Every mutual fund and share credited to or debited from your demat account (Groww included) updates here the same evening, with fund costs worked out from the official NAV.</li><li><b>Missing something older than your emails?</b> Use “Set holding”. For funds outside demat, upload a CAS.</li></ol>`;
+  $('#portfolioNote').innerHTML = '';
+}
+
+function renderPortfolio(p) {
+  renderSync(p);
+  if (!p.hasHoldings && !p.needsFix?.length) return renderPortfolioEmpty(p);
+  const { totals } = p;
+  $('#portfolioValue').textContent = moneyRound(totals.valuePaise);
+
+  const trend = $('#portfolioTrend');
+  if (totals.dayChangePaise === null) {
+    trend.className = 'trend';
+    trend.textContent = totals.asOf ? `Valued at prices as of ${dayLabel(totals.asOf)}` : '';
+  } else {
+    trend.className = `trend ${tone(totals.dayChangePaise)}`;
+    trend.innerHTML = `${esc(signed(totals.dayChangePaise))} <span>on the latest trading day · prices as of ${esc(dayLabel(totals.asOf))}</span>`;
+  }
+
+  const stats = [['Invested', totals.investedPaise ? moneyRound(totals.investedPaise) : '—', '']];
+  if (totals.gainPct !== null) stats.push(['Total gain', `${signed(totals.gainPaise)} · ${pct(totals.gainPct)}`, tone(totals.gainPaise)]);
+  stats.push(['Holdings', String(p.holdings.length), '']);
+  $('#portfolioStats').innerHTML = stats.map(([label, value, cls]) => `<div><span>${esc(label)}</span><strong class="${cls}">${esc(value)}</strong></div>`).join('');
+
+  const total = p.categories.reduce((s, c) => s + c.valuePaise, 0) || 1;
+  $('#allocationBar').innerHTML = p.categories.map((c, i) => `<span class="cat-${i % 4}" data-pct="${((c.valuePaise / total) * 100).toFixed(2)}" title="${esc(c.label)}"></span>`).join('');
+  $('#allocationBar').querySelectorAll('[data-pct]').forEach((bar) => { bar.style.width = `${bar.dataset.pct}%`; });
+  $('#allocationLegend').innerHTML = p.categories.map((c, i) => `<span><i class="cat-${i % 4}"></i>${esc(c.label)} <b>${esc(pct(c.valuePaise / total))}</b></span>`).join('');
+
+  $('#holdingsList').innerHTML = p.holdings.map((h) => {
+    const at = h.price === null ? 'no price yet' : `${h.kind === 'fund' ? 'NAV' : 'close'} ${price.format(h.price)} · ${dayLabel(h.priceDate)}${h.live ? '' : ' (statement)'}`;
+    const gain = h.gainPaise === null
+      ? (h.source === 'demat' && h.kind !== 'fund' ? '<small>add buy price for gain</small>' : '')
+      : `<small class="${tone(h.gainPaise)}">${esc(signed(h.gainPaise))}${h.investedPaise ? ` · ${esc(pct(h.gainPaise / h.investedPaise))}` : ''}</small>`;
+    const edited = h.edited ? ` · <button class="link-button" data-reset-holding="${esc(h.isin)}">edited, undo</button>` : '';
+    const detail = [h.detail, qtyLabel(h), at].filter(Boolean).map(esc).join(' · ');
+    const action = h.source === 'demat' ? editButton({ ...h, symbol: h.kind === 'fund' ? h.isin : h.detail }) : '';
+    return `<div class="fund-row holding-row"><span class="holding-name"><b>${esc(h.name)}</b><small>${detail}${edited}</small></span><span class="holding-figures"><strong>${h.valuePaise === null ? '—' : esc(moneyRound(h.valuePaise))}</strong>${gain}</span>${action}</div>`;
+  }).join('');
+
+  const notes = [];
+  for (const h of p.needsFix ?? []) notes.push(`<span class="warning">${esc(h.name)}: your emails show more sold than bought, so it's left out.</span> ${editButton({ ...h, units: 0 }, 'Set units')}`);
+  if (p.funds) notes.push(`Non-demat funds from your CAS up to ${esc(dayLabel(p.funds.statementTo))}. <button class="link-button" data-action="remove-funds">Remove</button>`);
+  if (totals.costCoverage < 1 && totals.gainPct !== null) notes.push('Gain counts only holdings with a known cost.');
+  if (p.priceChecks.funds?.ok === false || p.priceChecks.stocks?.ok === false) notes.push('The latest price download failed; showing the last known prices.');
+  $('#portfolioNote').innerHTML = notes.join('<br />');
+}
+
+async function loadPortfolio() {
+  try {
+    const response = await fetch('/api/portfolio', { headers: { Accept: 'application/json' } });
+    if (response.status === 401) return;
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    renderPortfolio(data);
+  } catch {
+    $('#portfolioValue').textContent = '—';
+    $('#portfolioNote').textContent = "Couldn't load your portfolio. Try Refresh.";
+  }
+}
+
+function clearPortfolio() {
+  ['#portfolioStats', '#allocationBar', '#allocationLegend', '#holdingsList', '#portfolioNote', '#syncLine'].forEach((s) => { $(s).innerHTML = ''; });
+  ['#portfolioValue', '#portfolioTrend'].forEach((s) => { $(s).textContent = '—'; });
+}
+
 function render(data) {
   renderHero(data);
   renderMetrics(data);
@@ -140,6 +237,7 @@ async function load({ quiet = false } = {}) {
     if (!response.ok) throw new Error(data.error || 'Could not load your data.');
     showApp();
     render(data);
+    await loadPortfolio();
     lastLoaded = Date.now();
     if (!quiet) toast('Up to date');
   } catch (error) {
@@ -175,8 +273,93 @@ document.querySelectorAll('[data-action="logout"]').forEach((button) => button.a
   // Clear rendered figures so they aren't left in the page behind the login screen.
   ['#accountsList', '#transactionsList', '#merchantList', '#spendChart'].forEach((s) => { $(s).innerHTML = ''; });
   ['#heroSpent', '#heroReceived', '#heroCount', '#balanceValue', '#todayValue', '#biggestValue'].forEach((s) => { $(s).textContent = '—'; });
+  clearPortfolio();
   showLogin();
 }));
+
+// --- Portfolio dialogs ------------------------------------------------------------------------
+
+document.querySelectorAll('[data-open]').forEach((button) => button.addEventListener('click', () => {
+  const dialog = document.getElementById(button.dataset.open);
+  dialog.querySelector('form').reset();
+  dialog.querySelector('.login-error').textContent = '';
+  dialog.showModal();
+}));
+document.querySelectorAll('dialog [data-close]').forEach((button) => button.addEventListener('click', () => button.closest('dialog').close()));
+
+const MAX_CAS_BYTES = 3 * 1024 * 1024;
+const readAsBase64 = (file) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+  reader.onerror = () => reject(new Error("Couldn't read that file."));
+  reader.readAsDataURL(file);
+});
+
+async function submitForm({ button, error, request, onDone }) {
+  button.disabled = true;
+  error.textContent = '';
+  try {
+    const response = await request();
+    const result = await response.json().catch(() => ({}));
+    if (response.status === 401) { button.closest('dialog').close(); return showLogin(); }
+    if (!response.ok) throw new Error(result.error || 'Something went wrong. Try again.');
+    button.closest('dialog').close();
+    onDone(result);
+    await loadPortfolio();
+  } catch (err) {
+    error.textContent = err.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$('#casForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const file = $('#casFile').files[0];
+  if (!file) return;
+  if (file.size > MAX_CAS_BYTES) { $('#casError').textContent = 'That file is over 3 MB. CAS PDFs are usually much smaller.'; return; }
+  const password = $('#casPassword').value;
+  $('#casSubmit').textContent = 'Reading…';
+  submitForm({
+    button: $('#casSubmit'),
+    error: $('#casError'),
+    request: async () => fetch('/api/cas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password, pdf: await readAsBase64(file) }) }),
+    onDone: (r) => toast(`Saved ${r.schemes} fund${r.schemes === 1 ? '' : 's'} from your CAS`)
+  }).finally(() => { $('#casSubmit').textContent = 'Upload'; $('#casPassword').value = ''; });
+});
+
+$('#stockForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  submitForm({
+    button: $('#stockSubmit'),
+    error: $('#stockError'),
+    request: () => fetch('/api/portfolio', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ symbol: $('#stockSymbol').value, quantity: $('#stockQty').value, avgPrice: $('#stockAvg').value }) }),
+    onDone: (r) => toast(`Saved ${r.name}`)
+  });
+});
+
+$('#portfolio').addEventListener('click', async (event) => {
+  const editButton = event.target.closest('[data-edit-holding]');
+  if (editButton) {
+    const dialog = $('#stockDialog');
+    dialog.querySelector('form').reset();
+    $('#stockError').textContent = '';
+    $('#stockSymbol').value = editButton.dataset.symbol;
+    $('#stockQty').value = editButton.dataset.units === '0' ? '' : editButton.dataset.units;
+    dialog.showModal();
+    $('#stockQty').focus();
+    return;
+  }
+  const resetButton = event.target.closest('[data-reset-holding]');
+  const fundsButton = event.target.closest('[data-action="remove-funds"]');
+  if (!resetButton && !fundsButton) return;
+  const query = resetButton ? `holding=${encodeURIComponent(resetButton.dataset.resetHolding)}` : 'funds=all';
+  if (fundsButton && !window.confirm('Remove the funds from your uploaded CAS? You can upload it again any time.')) return;
+  const response = await fetch(`/api/portfolio?${query}`, { method: 'DELETE' }).catch(() => null);
+  if (response?.status === 401) return showLogin();
+  toast(response?.ok ? (resetButton ? 'Edit undone' : 'Removed') : "Couldn't do that. Try again.");
+  await loadPortfolio();
+});
 
 $('#refreshBtn').addEventListener('click', () => load());
 

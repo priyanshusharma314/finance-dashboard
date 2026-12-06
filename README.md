@@ -43,6 +43,27 @@ A successful sign-in sets an HttpOnly, Secure, SameSite=Strict cookie valid for 
 
 Never put Upstash, Resend, or cron credentials inside the iPhone Shortcut or browser code. After changing a Vercel environment variable, redeploy before testing.
 
+### Portfolio (mutual funds and stocks)
+
+No paid APIs. Holdings update themselves from CDSL's emails.
+
+- **Demat holdings (automatic).** CDSL emails you "Transactions In Your Demat Account" whenever units or shares are credited or debited. That covers mutual funds bought on Groww (they're held in demat), shares and ETFs. A Google Apps Script in your own Gmail forwards each one to `POST /api/ingest/cdsl`. The server keeps a ledger of every transaction (`dhan:demat:ledger`, stored once even if an email repeats) and adds them up per ISIN.
+- **Fund cost.** CDSL's email has no price. Each fund purchase is valued at the NAV it was allotted at, the last NAV before the credit date (from [mfapi.in](https://www.mfapi.in/), which mirrors AMFI), plus 0.005% stamp duty. On real Groww SIPs this matches the amount debited to the rupee. Share and ETF buy prices aren't in the email, so add an average price with **Set holding** if you want gains for them.
+- **Prices.** Fund NAVs come from AMFI's free [NAVAll.txt](https://portal.amfiindia.com/spages/NAVAll.txt), which also provides the fund names and categories. Shares and ETFs use the BSE bhavcopy, with NSE as a fallback. Prices refresh at most every 3 hours when the dashboard loads, and again before the 07:30 email.
+- **Gaps.** Holdings bought before your oldest CDSL email, or a sale with no matching purchase, can be corrected with **Set holding** (`dhan:demat:overrides`). Later CDSL transactions still apply on top of a correction.
+- **Funds outside demat** (bought directly from an AMC, for example) can come from a CAMS+KFintech CAS upload (`POST /api/cas`, Python/[casparser](https://github.com/codereverser/casparser)). The PDF and its password are never stored.
+
+#### Automatic demat sync from Gmail (one-time setup)
+
+1. Open [script.google.com](https://script.google.com) with the Gmail account that receives the CDSL emails → **New project**. Paste in [`scripts/gmail-cdsl-sync.gs`](scripts/gmail-cdsl-sync.gs), replacing the sample code.
+2. **Project Settings** (gear icon) → **Script properties** → add:
+   - `DHAN_URL`: your dashboard URL, e.g. `https://finance-dashboard-one-sigma-52.vercel.app`
+   - `DHAN_TOKEN`: the same value as `INGEST_TOKEN` in Vercel (the one the iPhone Shortcuts use)
+3. Back in the editor, pick `setup` in the function list → **Run** → approve the permissions. Google will warn that the app isn't verified, because it's your own script: **Advanced** → **Go to … (unsafe)**. It asks to read Gmail and to connect to an external service (your dashboard).
+4. `setup` sends your past CDSL emails, 60 per run, and schedules `syncCdsl` every hour. A large backlog finishes over the next few hourly runs. **Executions** in the left sidebar shows each run's log. The dashboard's portfolio panel shows when it last checked.
+
+The script only searches `from:services@cdslindia.co.in subject:"Transactions In Your Demat Account"` and only talks to your dashboard. The server keeps the transaction rows (ISIN, name, units, credit/debit, time) and discards the rest of the email.
+
 ## Safe integration architecture
 
 The dashboard shows only what the SMS alerts provide; mutual funds and credit cards are not connected yet. It does **not** collect bank passwords, PINs, card CVVs, or OTPs.
