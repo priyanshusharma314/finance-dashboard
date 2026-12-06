@@ -23,7 +23,7 @@ async function fillLimits(transaction) {
 
 // POST /api/ingest/sms — accepts ICICI and HDFC alerts; the bank is detected from the message.
 //   { sms_text }                    an SMS forwarded by the iPhone Shortcut
-//   { email_text, received_at }     a credit card spend alert email (SBI Card, Axis) or SBI Card's monthly
+//   { email_text, received_at }     a credit card spend alert email (SBI Card, Axis, ICICI) or SBI Card's monthly
 //                                   statement email (amounts due only; kept in dhan:card:statements)
 // The newest 3000 transactions are kept.
 export default async function handler(request, response) {

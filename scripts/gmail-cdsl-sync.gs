@@ -34,10 +34,10 @@ const MAX_STATEMENT_EMAILS_PER_RUN = 6; // each PDF takes a few seconds to read
 // candidate; the dashboard skips PDFs that aren't a CAS. Override with the CAS_QUERY property.
 const CAS_QUERY = 'has:attachment filename:pdf {from:cdslstatement.com from:cdslindia.co.in from:cdslindia.com}';
 const CAS_FIRST_RUN = 'newer_than:1y'; // the latest CAS is the one that counts; skip years of old ones
-// Credit card spend alerts, found by their wording (SBI Card's body text, Axis's subject) so a
-// change of sender address doesn't stop them. The dashboard reads SBI Card and Axis Bank formats
+// Credit card spend alerts, found by their wording (SBI Card's body text, Axis's and ICICI's subject) so a
+// change of sender address doesn't stop them. The dashboard reads SBI Card, Axis Bank and ICICI formats
 // and skips other emails the search happens to match. Override with the CARD_QUERY property.
-const CARD_QUERY = '{"spent on your SBI Credit Card ending" subject:"spent on credit card"}';
+const CARD_QUERY = '{"spent on your SBI Credit Card ending" subject:"spent on credit card" subject:"Transaction alert for your ICICI Bank Credit Card"}';
 const CARD_FIRST_RUN = 'newer_than:6m';
 // SBI Card's monthly statement email: its total amount due resets what the dashboard says you owe.
 // Override with the CARD_STATEMENT_QUERY property.
@@ -188,7 +188,7 @@ function syncCasEmails(props, base, token) {
   ].filter(Boolean).join('\n'));
 }
 
-// Credit card spend alerts (SBI Card, Axis), each one spending transaction on the dashboard, and SBI
+// Credit card spend alerts (SBI Card, Axis, ICICI), each one spending transaction on the dashboard, and SBI
 // Card's monthly statement emails, whose amount due resets what you owe on the card.
 function syncCardEmails(props, base, token) {
   sendCardEmails(props, base, token, props.getProperty('CARD_QUERY') || CARD_QUERY, 'LAST_CARD_MS', (n, added, duplicates, skipped) =>
