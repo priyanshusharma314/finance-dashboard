@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { parseCdslEmail } from '../../lib/cdsl.js';
+import { readCdslEmail } from '../../lib/cdsl.js';
 import { countUnparsed, markSync, recordRows } from '../../lib/demat.js';
 
 // POST /api/ingest/cdsl, called by the Gmail Apps Script (scripts/gmail-cdsl-sync.gs).
@@ -31,7 +31,12 @@ export default async function handler(request, response) {
     const text = String(body.text ?? '');
     if (html.length + text.length > MAX_BODY_CHARS) return response.status(413).json({ error: 'Email too large.' });
 
-    const rows = parseCdslEmail({ html, text });
+    const { rows, pledges } = readCdslEmail({ html, text });
+    if (!rows.length && pledges) {
+      // A pledge or unpledge notice: the units stay in the account, so holdings don't change.
+      await markSync();
+      return response.status(200).json({ ok: true, rows: 0, added: 0, pledges });
+    }
     if (!rows.length) {
       await countUnparsed();
       return response.status(422).json({ error: 'No demat transactions found in this email.' });
