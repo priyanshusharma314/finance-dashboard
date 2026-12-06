@@ -33,6 +33,7 @@
           <button class="nav-link" data-target="spending"><span>₹</span> Spending</button>
           <button class="nav-link" data-target="accounts"><span>▣</span> Accounts</button>
           <button class="nav-link" data-target="activity"><span>◷</span> Activity</button>
+          <button class="nav-link" data-target="statements"><span>≡</span> Statements</button>
         </div>
         <div class="sidebar-bottom">
           <div class="email-rail">✉ <span><b>DAILY DIGEST</b><small>07:30 AM IST · ON</small></span></div>
@@ -98,13 +99,19 @@
             <div class="category-list" id="merchantList"></div>
           </article>
           <article class="panel accounts-panel" id="accounts">
-            <div class="panel-head"><div><p class="eyebrow">ACCOUNTS</p><h2>From your SMS alerts</h2></div></div>
+            <div class="panel-head"><div><p class="eyebrow">ACCOUNTS</p><h2>Balances</h2></div></div>
             <div id="accountsList"></div>
           </article>
           <article class="panel activity-panel" id="activity">
             <div class="panel-head"><div><p class="eyebrow">RECENT ACTIVITY</p><h2>Latest transactions</h2></div></div>
             <div id="transactionsList"></div>
           </article>
+        </section>
+
+        <section class="panel statements-panel" id="statements">
+          <div class="panel-head"><div><p class="eyebrow">SMS VS BANK STATEMENTS</p><h2>Statement check</h2></div></div>
+          <p class="sync-line" id="statementIntro">Each monthly statement is matched against your SMS alerts. Within a statement's month the statement counts: transactions it has that no SMS caught are added, and SMS it doesn't have are listed here but left out of totals. Balances follow the statement up to its last day, then newer SMS.</p>
+          <div id="statementList"></div>
         </section>
       </section>
     </main>

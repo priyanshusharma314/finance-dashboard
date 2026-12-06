@@ -1,2 +1,3 @@
-# Python dependencies for api/cas.py (CAS PDF parsing). The rest of the app is Node.
+# Python dependencies for api/cas.py (CAS PDFs) and api/ingest/statement.py (bank statement PDFs,
+# via casparser's pdfminer.six). The rest of the app is Node.
 casparser==0.7.4

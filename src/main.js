@@ -3,9 +3,10 @@ import './command.css';
 import './app.css';
 
 const $ = (selector) => document.querySelector(selector);
-const rupee = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const rupee = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const rupeeWhole = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const rupeeRound = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
-const money = (paise) => rupee.format(paise / 100);
+const money = (paise) => (paise % 100 ? rupee : rupeeWhole).format(paise / 100); // ₹300.90, ₹5,000
 const moneyRound = (paise) => rupeeRound.format(paise / 100);
 
 // Merchant names come from SMS text, which payees partly control: always escape before rendering.
@@ -70,11 +71,11 @@ function renderMetrics(data) {
   if (withBalance.length) {
     $('#balanceValue').textContent = moneyRound(withBalance.reduce((s, a) => s + a.balancePaise, 0));
     $('#balanceNote').textContent = withBalance.length === 1
-      ? `${accountName(withBalance[0])} · as of ${shortDate(withBalance[0].balanceAt)}`
-      : `${withBalance.length} accounts · latest SMS per account`;
+      ? `${accountName(withBalance[0])} · ${balanceBasis(withBalance[0])}`
+      : `${withBalance.length} accounts · SMS and bank statements`;
   } else {
     $('#balanceValue').textContent = '—';
-    $('#balanceNote').textContent = 'Appears once an SMS includes “Avl bal”';
+    $('#balanceNote').textContent = 'Appears once an SMS includes “Avl bal” or a statement arrives';
   }
 
   $('#todayValue').textContent = moneyRound(data.totals.spentTodayPaise);
@@ -110,15 +111,22 @@ function renderMerchants(data) {
     : empty('No spending recorded this month yet.');
 }
 
+// Where an account's balance comes from: "statement to 30 Nov + 3 SMS" or "SMS, 5 Dec 10:12".
+function balanceBasis(a) {
+  if (a.balancePaise === null) return 'no balance yet';
+  const since = a.sinceBalance ? ` + ${a.sinceBalance} SMS since` : '';
+  return a.balanceSource === 'statement' ? `statement to ${shortDate(a.balanceAt)}${since}` : `SMS balance, ${when(a.balanceAt)}${since}`;
+}
+
 function renderAccounts(data) {
   $('#accountsList').innerHTML = data.accounts.length
-    ? data.accounts.map((a) => `<div class="account-row"><span class="bank-icon ${esc(a.bank.toLowerCase())}">${esc(a.bank[0])}</span><span class="account-name"><b>${esc(accountName(a))}</b><small>This month: −${esc(moneyRound(a.spentPaise))} · +${esc(moneyRound(a.receivedPaise))}</small></span><strong title="${a.balanceAt ? esc(`Balance as of ${when(a.balanceAt)}`) : 'No balance in SMS yet'}">${a.balancePaise !== null ? esc(money(a.balancePaise)) : '—'}</strong></div>`).join('')
-    : empty('Accounts appear here after their first SMS alert.');
+    ? data.accounts.map((a) => `<div class="account-row"><span class="bank-icon ${esc(a.bank.toLowerCase())}">${esc(a.bank[0])}</span><span class="account-name"><b>${esc(accountName(a))}</b><small>This month: −${esc(moneyRound(a.spentPaise))} · +${esc(moneyRound(a.receivedPaise))}</small><small>${esc(balanceBasis(a))}</small></span><strong>${a.balancePaise !== null ? esc(money(a.balancePaise)) : '—'}</strong></div>`).join('')
+    : empty('Accounts appear here after their first SMS alert or bank statement.');
 }
 
 function renderActivity(data) {
   $('#transactionsList').innerHTML = data.recent.length
-    ? data.recent.map((t) => `<div class="transaction-row"><span class="transaction-icon">${t.kind === 'credit' ? '↙' : '↗'}</span><span><b>${esc(t.merchant)}</b><small>${esc(when(t.receivedAt))} · ${esc(accountName(t))}</small></span><strong class="${t.kind === 'credit' ? 'positive' : ''}">${t.kind === 'credit' ? '+' : '−'}${esc(money(t.amountPaise))}</strong></div>`).join('')
+    ? data.recent.map((t) => `<div class="transaction-row"><span class="transaction-icon">${t.kind === 'credit' ? '↙' : '↗'}</span><span><b>${esc(t.merchant)}</b><small>${esc(t.fromStatement ? `${shortDate(t.receivedAt)} · from statement` : when(t.receivedAt))} · ${esc(accountName(t))}</small></span><strong class="${t.kind === 'credit' ? 'positive' : ''}">${t.kind === 'credit' ? '+' : '−'}${esc(money(t.amountPaise))}</strong></div>`).join('')
     : empty('No transactions yet. They appear here as bank SMS arrive.');
 }
 
@@ -219,6 +227,50 @@ function clearPortfolio() {
   ['#portfolioValue', '#portfolioTrend'].forEach((s) => { $(s).textContent = '—'; });
 }
 
+// --- SMS vs bank statements --------------------------------------------------------------------
+
+const sign = (kind) => (kind === 'credit' ? '+' : '−');
+const isoDay = (date) => new Date(`${date}T12:00:00+05:30`);
+function periodLabel(c) {
+  const from = isoDay(c.periodFrom);
+  const to = isoDay(c.periodTo);
+  const wholeMonth = from.getUTCDate() === 1 && new Date(to.getTime() + 864e5).getUTCDate() === 1 && from.getUTCMonth() === to.getUTCMonth();
+  return wholeMonth
+    ? from.toLocaleDateString('en-IN', { timeZone: IST, month: 'long', year: 'numeric' })
+    : `${dayLabel(c.periodFrom)} – ${to.toLocaleDateString('en-IN', { timeZone: IST, day: 'numeric', month: 'short', year: 'numeric' })}`;
+}
+const diffRow = (date, name, amount, cls = '') => `<div class="diff-row"><span>${esc(date)}</span><span>${esc(name)}</span><strong class="${cls}">${esc(amount)}</strong></div>`;
+
+function renderStatements(data) {
+  const checks = data.statements ?? [];
+  if (!checks.length) {
+    $('#statementList').innerHTML = empty('No bank statements yet. The Gmail script imports your ICICI and HDFC monthly statements once their PDF passwords are added in Vercel (README → “Bank statements”).');
+    return;
+  }
+  const seen = new Set();
+  $('#statementList').innerHTML = checks.map((c) => {
+    const account = `${c.bank}:${c.accountHint}`;
+    const latest = !seen.has(account);
+    seen.add(account);
+    const onlyHistory = !c.matched && !c.differences;
+    const status = c.differences
+      ? `<span class="warning">${c.differences} difference${c.differences === 1 ? '' : 's'}</span>`
+      : onlyHistory ? '<span class="muted">before your SMS alerts</span>' : '<span class="positive">✓ matches your SMS</span>';
+    const facts = [`${c.transactions} transactions`, `${c.matched} matched an SMS`];
+    if (c.history && !onlyHistory) facts.push(`${c.history} before SMS began`);
+    if (c.closingPaise !== null) facts.push(`closing ${money(c.closingPaise)}`);
+
+    const parts = [];
+    if (c.missing.length) parts.push(`<h4>On the statement, no SMS · added to your totals</h4>${c.missing.map((m) => diffRow(dayLabel(m.date), m.name || 'Unnamed transaction', `${sign(m.kind)}${money(m.amountPaise)}`, m.kind === 'credit' ? 'positive' : '')).join('')}`);
+    if (c.extra.length) parts.push(`<h4>SMS not on the statement · left out of totals</h4>${c.extra.map((x) => diffRow(shortDate(x.receivedAt), x.merchant, `${sign(x.kind)}${money(x.amountPaise)}`, x.kind === 'credit' ? 'positive' : '')).join('')}`);
+    if (c.balanceDiffs.length) parts.push(`<h4>Balance in the SMS differs from the statement</h4>${c.balanceDiffs.map((b) => diffRow(dayLabel(b.date), b.name, `SMS ${money(b.smsBalancePaise)} · statement ${money(b.statementBalancePaise)}`)).join('')}`);
+    if (c.warnings.length) parts.push(`<p class="warning">Check this statement: ${esc(c.warnings.join('; '))}.</p>`);
+    if (!parts.length) parts.push(`<p class="muted">${onlyHistory ? `Imported as history: your SMS for this account start ${c.smsSince ? esc(shortDate(isoDay(c.smsSince))) : 'later'}.` : 'Every transaction on the statement has a matching SMS, and nothing extra.'}</p>`);
+
+    return `<details class="statement"${latest && c.differences ? ' open' : ''}><summary><span class="bank-icon ${esc(c.bank.toLowerCase())}">${esc(c.bank[0])}</span><span class="statement-title"><b>${esc(accountName(c))} · ${esc(periodLabel(c))}</b><small>${esc(facts.join(' · '))}</small></span>${status}</summary><div class="statement-body">${parts.join('')}</div></details>`;
+  }).join('');
+}
+
 function render(data) {
   renderHero(data);
   renderMetrics(data);
@@ -226,6 +278,7 @@ function render(data) {
   renderMerchants(data);
   renderAccounts(data);
   renderActivity(data);
+  renderStatements(data);
   $('#updatedAt').textContent = `Updated ${new Date(data.generatedAt).toLocaleTimeString('en-IN', { timeZone: IST, hour: 'numeric', minute: '2-digit' })}`;
 }
 
@@ -271,7 +324,7 @@ $('#loginForm').addEventListener('submit', async (event) => {
 document.querySelectorAll('[data-action="logout"]').forEach((button) => button.addEventListener('click', async () => {
   await fetch('/api/logout', { method: 'POST' }).catch(() => {});
   // Clear rendered figures so they aren't left in the page behind the login screen.
-  ['#accountsList', '#transactionsList', '#merchantList', '#spendChart'].forEach((s) => { $(s).innerHTML = ''; });
+  ['#accountsList', '#transactionsList', '#merchantList', '#spendChart', '#statementList'].forEach((s) => { $(s).innerHTML = ''; });
   ['#heroSpent', '#heroReceived', '#heroCount', '#balanceValue', '#todayValue', '#biggestValue'].forEach((s) => { $(s).textContent = '—'; });
   clearPortfolio();
   showLogin();

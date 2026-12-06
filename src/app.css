@@ -62,7 +62,26 @@
 .modal .login-error { margin-top: 0; }
 .field-label input[type="file"] { padding: 8px; cursor: pointer; }
 
+/* SMS vs bank statements */
+.statements-panel { margin-top: 16px; }
+.statement { border-top: 2px solid #4d4c47; }
+.statement summary { display: flex; align-items: center; gap: 12px; padding: 12px 0; cursor: pointer; list-style: none; }
+.statement summary::-webkit-details-marker { display: none; }
+.statement summary > span:last-child { margin-left: auto; font: 600 11px 'DM Mono', monospace; white-space: nowrap; }
+.statement-title { min-width: 0; }
+.statement-title b { display: block; font-size: 13px; }
+.statement-title small, .account-name small { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
+.statement-body { padding: 0 0 14px 48px; }
+.statement-body h4 { margin: 10px 0 4px; color: var(--muted); font: 600 10px 'DM Mono', monospace; letter-spacing: 1px; text-transform: uppercase; }
+.statement-body p { margin: 6px 0; font-size: 12px; }
+.diff-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 10px; padding: 5px 0; font-size: 12px; border-bottom: 1px solid #3a3936; }
+.diff-row span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-row span:first-child, .diff-row strong { font: 500 11px 'DM Mono', monospace; color: var(--muted); }
+.diff-row strong { color: var(--ink); text-align: right; }
+.muted { color: var(--muted); }
+
 @media (max-width: 700px) {
+  .statement-body { padding-left: 0; }
   .portfolio-panel .panel-head { flex-direction: column; gap: 12px; }
   .panel-actions { justify-content: flex-start; }
   .app-shell .content { margin-left: 0; width: 100%; }

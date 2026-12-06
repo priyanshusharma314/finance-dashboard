@@ -1,30 +1,38 @@
 /**
- * Dhan Daily: send CDSL demat transaction emails from Gmail to the dashboard.
+ * Dhan Daily: send CDSL demat transaction emails and monthly bank statements from Gmail to the dashboard.
  *
  * Runs inside your own Google account (script.google.com), so no Google Cloud project, API keys or
- * third-party service is involved. It only reads emails from services@cdslindia.co.in with the
- * subject "Transactions In Your Demat Account", and only sends their contents to your dashboard.
+ * third-party service is involved. It only reads:
+ *   - emails from services@cdslindia.co.in with the subject "Transactions In Your Demat Account"
+ *   - ICICI ("ICICI Bank Statement from …") and HDFC ("HDFC Bank Combined Email Statement …")
+ *     statement emails, of which it sends only the PDF attachments
+ * and only sends them to your dashboard. Statement PDFs stay locked in transit: the dashboard opens
+ * them with passwords kept in Vercel (STATEMENT_PASSWORD_ICICI / STATEMENT_PASSWORD_HDFC).
  *
- * Setup (once): see README → "Automatic demat sync from Gmail".
+ * Setup (once): see README → "Automatic demat sync from Gmail" and "Bank statements".
  *   1. Project Settings → Script properties:
  *        DHAN_URL    https://<your-app>.vercel.app
  *        DHAN_TOKEN  the same value as INGEST_TOKEN in Vercel
- *   2. Run setup() once and approve the permissions. It processes your past CDSL emails (in batches)
- *      and schedules syncCdsl() to run every hour.
+ *        STATEMENTS_ONLY  yes   (only in a second Gmail account that gets bank statements but not
+ *                               the CDSL emails, so it doesn't report a CDSL sync it never did)
+ *   2. Run setup() once and approve the permissions. It processes your past emails (in batches)
+ *      and schedules syncAll() to run every hour.
  */
 
 const QUERY = 'from:services@cdslindia.co.in subject:"Transactions In Your Demat Account"';
+const STATEMENT_QUERY = 'has:attachment filename:pdf {subject:"ICICI Bank Statement from" subject:"HDFC Bank Combined Email Statement"}';
 const MAX_EMAILS_PER_RUN = 60; // keeps each run well inside Apps Script's 6-minute limit
+const MAX_STATEMENT_EMAILS_PER_RUN = 6; // each PDF takes a few seconds to read
 
 function setup() {
   ScriptApp.getProjectTriggers()
-    .filter((t) => t.getHandlerFunction() === 'syncCdsl')
+    .filter((t) => ['syncCdsl', 'syncAll'].includes(t.getHandlerFunction()))
     .forEach((t) => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('syncCdsl').timeBased().everyHours(1).create();
-  syncCdsl();
+  ScriptApp.newTrigger('syncAll').timeBased().everyHours(1).create();
+  syncAll();
 }
 
-function syncCdsl() {
+function syncAll() {
   const props = PropertiesService.getScriptProperties();
   const base = (props.getProperty('DHAN_URL') || '').replace(/\/+$/, '');
   const token = props.getProperty('DHAN_TOKEN');
@@ -34,48 +42,89 @@ function syncCdsl() {
   if (!lock.tryLock(1000)) return; // a previous run is still going
 
   try {
-    // Emails are tracked by time, not by Gmail label: CDSL emails share a subject, so Gmail threads
-    // them together and a label on the thread would hide new emails added to it.
-    const since = Number(props.getProperty('LAST_EMAIL_MS') || 0);
-    const query = since ? `${QUERY} after:${Math.floor(since / 1000) - 86400}` : QUERY;
-
-    const emails = [];
-    for (let start = 0; ; start += 100) {
-      const threads = GmailApp.search(query, start, 100);
-      threads.forEach((thread) => thread.getMessages().forEach((message) => {
-        if (message.getDate().getTime() > since) emails.push(message);
-      }));
-      if (threads.length < 100) break;
-    }
-    emails.sort((a, b) => a.getDate().getTime() - b.getDate().getTime());
-
-    let added = 0;
-    let pledges = 0;
-    let unreadable = 0;
-    const batch = emails.slice(0, MAX_EMAILS_PER_RUN);
-    for (const message of batch) {
-      const response = post(base, token, { html: message.getBody(), text: message.getPlainBody() });
-      const status = response.getResponseCode();
-      if (status === 422) unreadable += 1; // not a transaction table; skip it
-      else if (status >= 300) throw new Error(`Dashboard answered ${status}: ${response.getContentText().slice(0, 200)}`); // retried next run
-      else {
-        const result = JSON.parse(response.getContentText());
-        added += result.added || 0;
-        if (!result.rows && result.pledges) pledges += 1; // pledge/unpledge notice: holdings unchanged
-      }
-      props.setProperty('LAST_EMAIL_MS', String(message.getDate().getTime()));
-    }
-
-    post(base, token, { ping: true });
-    const left = emails.length - batch.length;
-    console.log(`Sent ${batch.length} CDSL email(s): ${added} new transaction(s), ${pledges} pledge notice(s) skipped, ${unreadable} unreadable.${left ? ` ${left} older email(s) left for the next run.` : ''}`);
+    if (!/^(yes|true|1)$/i.test(props.getProperty('STATEMENTS_ONLY') || '')) syncCdslEmails(props, base, token);
+    syncStatementEmails(props, base, token);
   } finally {
     lock.releaseLock();
   }
 }
 
-function post(base, token, body) {
-  return UrlFetchApp.fetch(`${base}/api/ingest/cdsl`, {
+// The hourly trigger was called syncCdsl before statements were added; keep it working.
+function syncCdsl() {
+  syncAll();
+}
+
+// Emails newer than the time stored in `property`, oldest first. Tracked by time, not by Gmail
+// label: these emails share a subject, so Gmail threads them together and a label on the thread
+// would hide new emails added to it.
+function newEmails(query, props, property) {
+  const since = Number(props.getProperty(property) || 0);
+  const search = since ? `${query} after:${Math.floor(since / 1000) - 86400}` : query;
+  const emails = [];
+  for (let start = 0; ; start += 100) {
+    const threads = GmailApp.search(search, start, 100);
+    threads.forEach((thread) => thread.getMessages().forEach((message) => {
+      if (message.getDate().getTime() > since) emails.push(message);
+    }));
+    if (threads.length < 100) break;
+  }
+  return emails.sort((a, b) => a.getDate().getTime() - b.getDate().getTime());
+}
+
+function syncCdslEmails(props, base, token) {
+  const emails = newEmails(QUERY, props, 'LAST_EMAIL_MS');
+  let added = 0;
+  let pledges = 0;
+  let unreadable = 0;
+  const batch = emails.slice(0, MAX_EMAILS_PER_RUN);
+  for (const message of batch) {
+    const response = post(base, token, '/api/ingest/cdsl', { html: message.getBody(), text: message.getPlainBody() });
+    const status = response.getResponseCode();
+    if (status === 422) unreadable += 1; // not a transaction table; skip it
+    else if (status >= 300) throw new Error(`Dashboard answered ${status}: ${response.getContentText().slice(0, 200)}`); // retried next run
+    else {
+      const result = JSON.parse(response.getContentText());
+      added += result.added || 0;
+      if (!result.rows && result.pledges) pledges += 1; // pledge/unpledge notice: holdings unchanged
+    }
+    props.setProperty('LAST_EMAIL_MS', String(message.getDate().getTime()));
+  }
+
+  post(base, token, '/api/ingest/cdsl', { ping: true });
+  const left = emails.length - batch.length;
+  console.log(`Sent ${batch.length} CDSL email(s): ${added} new transaction(s), ${pledges} pledge notice(s) skipped, ${unreadable} unreadable.${left ? ` ${left} older email(s) left for the next run.` : ''}`);
+}
+
+function syncStatementEmails(props, base, token) {
+  const emails = newEmails(STATEMENT_QUERY, props, 'LAST_STATEMENT_MS');
+  const batch = emails.slice(0, MAX_STATEMENT_EMAILS_PER_RUN);
+  const imported = [];
+  const locked = [];
+  let skipped = 0;
+  for (const message of batch) {
+    const pdfs = message.getAttachments().filter((a) => a.getContentType() === 'application/pdf' || /\.pdf$/i.test(a.getName()));
+    for (const pdf of pdfs) {
+      const response = post(base, token, '/api/ingest/statement', { pdf: Utilities.base64Encode(pdf.getBytes()) });
+      const status = response.getResponseCode();
+      if (status === 201) JSON.parse(response.getContentText()).statements.forEach((s) => imported.push(`${s.bank} ••${s.accountHint} ${s.periodFrom}→${s.periodTo} (${s.rows} rows${s.warnings.length ? `; ${s.warnings.join('; ')}` : ''})`));
+      else if (status === 423) locked.push(`"${message.getSubject()}" → ${pdf.getName()}`); // no STATEMENT_PASSWORD_* opens it
+      else if (status === 422) skipped += 1; // a PDF that isn't a savings account statement
+      else throw new Error(`Dashboard answered ${status}: ${response.getContentText().slice(0, 200)}`); // retried next run
+    }
+    props.setProperty('LAST_STATEMENT_MS', String(message.getDate().getTime()));
+  }
+  if (!batch.length) return;
+  const left = emails.length - batch.length;
+  console.log([
+    `Read ${batch.length} statement email(s): ${imported.length} statement(s) imported${imported.length ? `:\n  ${imported.join('\n  ')}` : '.'}`,
+    locked.length ? `${locked.length} PDF(s) still locked. Add the password in Vercel as STATEMENT_PASSWORD_ICICI / STATEMENT_PASSWORD_HDFC, redeploy, then run resetStatements and syncAll:\n  ${locked.join('\n  ')}` : '',
+    skipped ? `${skipped} other PDF(s) skipped (not a savings account statement).` : '',
+    left ? `${left} older statement email(s) left for the next run.` : '',
+  ].filter(Boolean).join('\n'));
+}
+
+function post(base, token, path, body) {
+  return UrlFetchApp.fetch(`${base}${path}`, {
     method: 'post',
     contentType: 'application/json',
     headers: { 'X-Ingest-Token': token },
@@ -198,7 +247,12 @@ function readCdslEmail({ html = '', text = '' } = {}) {
 
 const parseCdslEmail = (email) => readCdslEmail(email).rows;
 
-/** Optional: start over (e.g. after clearing the dashboard's data). The dashboard ignores duplicates. */
+/** Optional: send every CDSL email again (e.g. after clearing the dashboard's data). The dashboard ignores duplicates. */
 function resetSync() {
   PropertiesService.getScriptProperties().deleteProperty('LAST_EMAIL_MS');
+}
+
+/** Optional: send every bank statement again (e.g. after adding a statement password). Re-sent statements replace the stored copy. */
+function resetStatements() {
+  PropertiesService.getScriptProperties().deleteProperty('LAST_STATEMENT_MS');
 }

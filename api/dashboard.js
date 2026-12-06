@@ -1,6 +1,5 @@
 import { isAuthenticated } from '../lib/auth.js';
-import { loadTransactions } from '../lib/redis.js';
-import { summarise } from '../lib/summary.js';
+import { loadSummary } from '../lib/statements.js';
 
 export default async function handler(request, response) {
   response.setHeader('Cache-Control', 'no-store');
@@ -8,7 +7,7 @@ export default async function handler(request, response) {
   if (!isAuthenticated(request)) return response.status(401).json({ error: 'Sign in required' });
 
   try {
-    return response.status(200).json(summarise(await loadTransactions()));
+    return response.status(200).json(await loadSummary());
   } catch {
     return response.status(500).json({ error: 'Could not load your data.' });
   }

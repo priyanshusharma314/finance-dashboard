@@ -60,9 +60,31 @@ No paid APIs. Holdings update themselves from CDSL's emails.
    - `DHAN_URL`: your dashboard URL, e.g. `https://finance-dashboard-one-sigma-52.vercel.app`
    - `DHAN_TOKEN`: the same value as `INGEST_TOKEN` in Vercel (the one the iPhone Shortcuts use)
 3. Back in the editor, pick `setup` in the function list → **Run** → approve the permissions. Google will warn that the app isn't verified, because it's your own script: **Advanced** → **Go to … (unsafe)**. It asks to read Gmail and to connect to an external service (your dashboard).
-4. `setup` sends your past CDSL emails, 60 per run, and schedules `syncCdsl` every hour. A large backlog finishes over the next few hourly runs. **Executions** in the left sidebar shows each run's log. The dashboard's portfolio panel shows when it last checked.
+4. `setup` sends your past CDSL emails, 60 per run, and schedules `syncAll` every hour (it also imports bank statements, below). A large backlog finishes over the next few hourly runs. **Executions** in the left sidebar shows each run's log. The dashboard's portfolio panel shows when it last checked.
+
+When you update the script, paste the new version over the old one and run `setup` again. CDSL "Pledge" / "Unpledge" emails (a broker pledging units as margin) are recognised and skipped: pledged units stay yours. `showUnreadable` lists any CDSL email the dashboard can't read.
 
 The script only searches `from:services@cdslindia.co.in subject:"Transactions In Your Demat Account"` and only talks to your dashboard. The server keeps the transaction rows (ISIN, name, units, credit/debit, time) and discards the rest of the email.
+
+### Bank statements (ICICI, HDFC): checking the SMS
+
+SMS alerts are the daily source, but some transactions never send one and some SMS are misread. The monthly e-statements fix that. The same Gmail script finds the ICICI "ICICI Bank Statement from …" and HDFC "HDFC Bank Combined Email Statement …" emails and sends their PDF attachments to `POST /api/ingest/statement` (Python, pdfminer). The PDFs travel still locked; the server opens them with passwords kept only in Vercel, reads each savings account's rows and discards the PDF. It stores, per account and month (`dhan:statements`): the last 4 digits, the period, opening and closing balance, and each row's date, debit/credit, amount, running balance and the payee's name. No account numbers, UPI IDs, references or addresses.
+
+Setup:
+
+1. In Vercel **Settings → Environment Variables** (Production), add the statement PDF passwords, then redeploy:
+   - `STATEMENT_PASSWORD_ICICI`: ICICI's format, as their email shows it: the first 4 letters of your name in lower case + the day and month of your birth date (DDMM).
+   - `STATEMENT_PASSWORD_HDFC`: the password HDFC's statement email asks for.
+   Any variable starting with `STATEMENT_PASSWORD` is tried, so you can add more.
+2. Paste the latest `scripts/gmail-cdsl-sync.gs` into Apps Script and run `setup`. Past statements are imported 6 emails per run. The log lists each statement imported and any PDF still locked; after fixing a password, run `resetStatements` and then `syncAll`.
+3. **Statements in a different Gmail account** (e.g. HDFC's go to another address): sign in to script.google.com with that account, create a second project with the same script and the same `DHAN_URL` and `DHAN_TOKEN`, add a third script property `STATEMENTS_ONLY` = `yes`, and run `setup` there too. That copy imports only the statements, so the dashboard's "CDSL checked" time still reflects the main copy.
+
+How the two are combined:
+
+- **Within a statement's period, the statement counts.** Each statement row is matched to an SMS of the same account, direction and amount within 2 days. Rows without an SMS are added to your totals (marked "from statement"); SMS without a row are left out of totals.
+- **Before your first SMS for an account,** statement rows are imported as history, not reported as differences.
+- **Balances** use the statement's closing balance as of its last day, then apply every SMS after it. A newer SMS balance ("Avl bal") takes over from the statement; an older one never overrides it.
+- **Statement check** on the dashboard lists, per statement: transactions with no SMS, SMS not on the statement, and SMS balances that differ from the statement's running balance. The daily email mentions an account when its latest statement has differences.
 
 ## Safe integration architecture
 
