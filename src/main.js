@@ -335,6 +335,10 @@ const xirrHint = (h) => (h.xirr !== null && h.xirr !== undefined ? 'Annualised r
   : h.xirrNew ? 'Held under a month: too soon for a yearly rate' : 'Needs the date and price of every purchase');
 const dayLabel = (isoDate) => (isoDate ? new Date(`${isoDate}T12:00:00+05:30`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—');
 
+// "Parag Parikh Flexi Cap Fund" -> "PP"; shares use their ticker.
+const monogram = (h) => (h.kind === 'stock' || h.kind === 'etf') && h.detail
+  ? h.detail.slice(0, 4)
+  : String(h.name).split(/[\s-]+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '•';
 const qtyLabel = (h) => `${units.format(h.units)} ${h.kind === 'stock' ? 'shares' : 'units'}`;
 const editButton = (h, label = '✎') => `<button class="remove-holding" data-edit-holding="${esc(h.isin)}" data-symbol="${esc(h.symbol || h.isin)}" data-units="${esc(h.units)}" title="Set units or buy price" aria-label="Edit ${esc(h.name)}">${label}</button>`;
 
@@ -403,7 +407,7 @@ function renderPortfolio(p) {
       ? '<span class="holding-cell"><i>1 day</i><b>—</b></span>'
       : `<span class="holding-cell ${tone(h.dayChangePaise)}"><i>1 day</i><b>${esc(signed(h.dayChangePaise))}</b><small>${esc(signedPct(h.dayChangePct ?? 0))}</small></span>`;
     const rate = `<span class="holding-cell ${h.xirr ? tone(h.xirr) : ''}" title="${esc(xirrHint(h))}"><i>XIRR</i><b>${esc(xirrText(h))}</b></span>`;
-    return `<div class="fund-row holding-row"><span class="holding-name"><b>${esc(h.name)}</b><small>${detail}${edited}</small></span>${day}${rate}<span class="holding-figures"><strong>${h.valuePaise === null ? '—' : esc(moneyRound(h.valuePaise))}</strong>${gain}</span><span class="holding-action">${action}</span></div>`;
+    return `<div class="fund-row holding-row"><span class="holding-name"><i class="monogram">${esc(monogram(h))}</i><span><b>${esc(h.name)}</b><small>${detail}${edited}</small></span></span>${day}${rate}<span class="holding-figures"><strong>${h.valuePaise === null ? '—' : esc(moneyRound(h.valuePaise))}</strong>${gain}</span><span class="holding-action">${action}</span></div>`;
   }).join('');
 
   const notes = [];
@@ -427,8 +431,8 @@ function renderCasCheck(c) {
   const box = $('#casCheck');
   if (!c) { box.innerHTML = ''; return; }
   const status = c.differences.length
-    ? `<span class="warning">${c.differences.length} difference${c.differences.length === 1 ? '' : 's'}</span>`
-    : '<span class="positive">✓ matches your emails</span>';
+    ? `<span class="status warning">${c.differences.length} difference${c.differences.length === 1 ? '' : 's'}</span>`
+    : '<span class="status positive">matches your emails</span>';
   const facts = c.accounts.filter((a) => a.holdings).map((a) => `${dpName(a.dp)} (${a.depository}) ${moneyRound(a.valuePaise)}`);
   const parts = [];
   if (c.differences.length) {
@@ -438,7 +442,7 @@ function renderCasCheck(c) {
     parts.push('<p class="muted">Every holding in the CAS matches the units your CDSL emails add up to.</p>');
   }
   if (c.warnings.length) parts.push(`<p class="warning">Check this CAS: ${esc(c.warnings.join('; '))}.</p>`);
-  box.innerHTML = `<details class="statement"${c.differences.length ? ' open' : ''}><summary><span class="bank-icon">C</span><span class="statement-title"><b>CDSL CAS · as on ${esc(new Date(`${c.asOf}T12:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: IST, day: 'numeric', month: 'short', year: 'numeric' }))}</b><small>${esc(facts.join(' · ') || 'No holdings')}</small></span>${status}</summary><div class="statement-body">${parts.join('')}</div></details>`;
+  box.innerHTML = `<details class="statement cas"${c.differences.length ? ' open' : ''}><summary><span class="bank-icon">C</span><span class="statement-title"><b>CDSL CAS · as on ${esc(new Date(`${c.asOf}T12:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: IST, day: 'numeric', month: 'short', year: 'numeric' }))}</b><small>${esc(facts.join(' · ') || 'No holdings')}</small></span>${status}</summary><div class="statement-body">${parts.join('')}</div></details>`;
 }
 
 async function loadPortfolio() {
@@ -483,17 +487,25 @@ function renderStatements(data) {
     return;
   }
   const seen = new Set();
-  $('#statementList').innerHTML = checks.map((c) => {
+  const total = (field) => checks.reduce((sum, c) => sum + (c[field] || 0), 0);
+  const chips = [['Statements', String(checks.length), ''], ['Transactions', String(total('transactions')), ''], ['Matched SMS', String(total('matched')), ''], ['Differences', String(total('differences')), total('differences') ? 'warning' : '']]
+    .map(([label, value, cls]) => `<span class="chip"><i>${esc(label)}</i><b class="${cls}">${esc(value)}</b></span>`).join('');
+  const groups = new Map();
+  for (const c of checks) {
+    const key = isoDay(c.periodTo).toLocaleDateString('en-IN', { timeZone: IST, month: 'short', year: 'numeric' });
+    groups.set(key, [...(groups.get(key) ?? []), c]);
+  }
+  const row = (c) => {
     const account = `${c.bank}:${c.accountHint}`;
     const latest = !seen.has(account);
     seen.add(account);
     const onlyHistory = !c.matched && !c.differences;
     const status = c.differences
-      ? `<span class="warning">${c.differences} difference${c.differences === 1 ? '' : 's'}</span>`
-      : onlyHistory ? '<span class="muted">before your SMS alerts</span>' : '<span class="positive">✓ matches your SMS</span>';
+      ? `<span class="status warning">${c.differences} difference${c.differences === 1 ? '' : 's'}</span>`
+      : onlyHistory ? '<span class="status muted">before SMS alerts</span>' : '<span class="status positive">matches SMS</span>';
     const facts = [`${c.transactions} transactions`, `${c.matched} matched an SMS`];
     if (c.history && !onlyHistory) facts.push(`${c.history} before SMS began`);
-    if (c.closingPaise !== null) facts.push(`closing ${money(c.closingPaise)}`);
+    const closing = c.closingPaise === null ? '<span class="closing"></span>' : `<span class="closing"><i>Closing</i><b class="figure">${esc(moneyRound(c.closingPaise))}</b></span>`;
 
     const parts = [];
     if (c.missing.length) parts.push(`<h4>On the statement, no SMS · added to your totals</h4>${c.missing.map((m) => diffRow(dayLabel(m.date), m.name || 'Unnamed transaction', `${sign(m.kind)}${money(m.amountPaise)}`, m.kind === 'credit' ? 'positive' : '')).join('')}`);
@@ -502,8 +514,10 @@ function renderStatements(data) {
     if (c.warnings.length) parts.push(`<p class="warning">Check this statement: ${esc(c.warnings.join('; '))}.</p>`);
     if (!parts.length) parts.push(`<p class="muted">${onlyHistory ? `Imported as history: your SMS for this account start ${c.smsSince ? esc(shortDate(isoDay(c.smsSince))) : 'later'}.` : 'Every transaction on the statement has a matching SMS, and nothing extra.'}</p>`);
 
-    return `<details class="statement"${latest && c.differences ? ' open' : ''}><summary><span class="bank-icon ${esc(c.bank.toLowerCase())}">${esc(c.bank[0])}</span><span class="statement-title"><b>${esc(accountName(c))} · ${esc(periodLabel(c))}</b><small>${esc(facts.join(' · '))}</small></span>${status}</summary><div class="statement-body">${parts.join('')}</div></details>`;
-  }).join('');
+    const period = periodLabel(c).includes('–') ? ` · ${esc(periodLabel(c))}` : '';
+    return `<details class="statement"${latest && c.differences ? ' open' : ''}><summary><span class="bank-icon ${esc(c.bank.toLowerCase())}">${esc(c.bank[0])}</span><span class="statement-title"><b>${esc(accountName(c))}${period}</b><small>${esc(facts.join(' · '))}</small></span>${status}${closing}</summary><div class="statement-body">${parts.join('')}</div></details>`;
+  };
+  $('#statementList').innerHTML = `<div class="chips">${chips}</div>${[...groups].map(([month, list]) => `<div class="stmt-group"><h4>${esc(month)}</h4><div class="stmt-list">${list.map(row).join('')}</div></div>`).join('')}`;
 }
 
 function render(data) {

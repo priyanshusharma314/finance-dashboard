@@ -3,11 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#c9cfd7" />
+    <meta name="theme-color" content="#0c1020" />
     <meta name="robots" content="noindex, nofollow" />
     <title>Kosh</title>
-    <link rel="preload" href="/fonts/satoshi-500.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/satoshi-400.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin />
   </head>
   <body>
     <section class="login" id="loginView" hidden>
@@ -41,7 +42,7 @@
         <header class="topbar">
           <div>
             <p class="greeting" id="greeting">Hello</p>
-            <h1>KO<span>SH</span></h1>
+            <h1>Kosh</h1>
           </div>
           <div class="header-actions">
             <span class="updated"><i class="live-dot"></i><span id="updatedAt">Loading…</span></span>
@@ -113,8 +114,8 @@
             </section>
 
             <section class="panel statements-panel" id="statements">
-              <div class="panel-head"><div><p class="eyebrow">SMS vs bank statements</p><h2>Statement check</h2></div></div>
-              <p class="sync-line" id="statementIntro">Each monthly statement is matched against your SMS alerts. Within a statement's month the statement counts: transactions it has that no SMS caught are added, and SMS it doesn't have are listed here but left out of totals. Balances follow the statement up to its last day, then newer SMS.</p>
+              <div class="panel-head"><div><p class="eyebrow">Reconciliation · SMS vs bank statements</p><h2>Statement check</h2></div></div>
+              <details class="explain" id="statementIntro"><summary>How the check works</summary><p>Each monthly statement is matched against your SMS alerts. Within a statement's month the statement counts: transactions it has that no SMS caught are added, and SMS it doesn't have are listed here but left out of totals. Balances follow the statement up to its last day, then newer SMS.</p></details>
               <div id="statementList"></div>
             </section>
           </div>
