@@ -48,29 +48,39 @@ class Unsupported(Exception):
 # ---------------------------------------------------------------------------------------------
 # PDF -> positioned text lines
 
-def read_lines(pdf_bytes, passwords):
-    """[[{top, x0, x1, text}] per page], trying each password. Raises Locked if none opens it."""
-    from pdfminer.high_level import extract_pages
-    from pdfminer.layout import LTTextContainer, LTTextLine
-    from pdfminer.pdfdocument import PDFPasswordIncorrect
+def unlock(pdf_bytes, passwords):
+    """The first password (none first) that opens the PDF. Raises Locked if none does."""
+    from pdfminer.pdfdocument import PDFDocument, PDFPasswordIncorrect
+    from pdfminer.pdfparser import PDFParser
 
     for password in [""] + passwords:
         try:
-            pages = []
-            for page in extract_pages(io.BytesIO(pdf_bytes), password=password):
-                lines = []
-                for element in page:
-                    if isinstance(element, LTTextContainer):
-                        for line in element:
-                            if isinstance(line, LTTextLine) and line.get_text().strip():
-                                lines.append({"top": page.height - line.y1, "x0": line.x0, "x1": line.x1,
-                                              "text": " ".join(line.get_text().split())})
-                lines.sort(key=lambda l: (round(l["top"]), l["x0"]))
-                pages.append(lines)
-            return pages
+            PDFDocument(PDFParser(io.BytesIO(pdf_bytes)), password=password)
+            return password
         except PDFPasswordIncorrect:
             continue
+        except ValueError:
+            continue  # AES-256 (R6) rejects some characters, e.g. a stray newline, before checking
     raise Locked()
+
+
+def read_lines(pdf_bytes, passwords):
+    """[[{top, x0, x1, text}] per page], opened with the first password that works."""
+    from pdfminer.high_level import extract_pages
+    from pdfminer.layout import LTTextContainer, LTTextLine
+
+    pages = []
+    for page in extract_pages(io.BytesIO(pdf_bytes), password=unlock(pdf_bytes, passwords)):
+        lines = []
+        for element in page:
+            if isinstance(element, LTTextContainer):
+                for line in element:
+                    if isinstance(line, LTTextLine) and line.get_text().strip():
+                        lines.append({"top": page.height - line.y1, "x0": line.x0, "x1": line.x1,
+                                      "text": " ".join(line.get_text().split())})
+        lines.sort(key=lambda l: (round(l["top"]), l["x0"]))
+        pages.append(lines)
+    return pages
 
 
 def to_paise(text):
@@ -353,7 +363,10 @@ def redis(command):
 
 
 def passwords_from_env():
-    return [v for k, v in sorted(os.environ.items()) if k.startswith("STATEMENT_PASSWORD") and v]
+    """Each STATEMENT_PASSWORD_* value, plus a copy without surrounding whitespace (a value pasted
+    into Vercel can keep an invisible trailing space or newline)."""
+    values = [v for k, v in sorted(os.environ.items()) if k.startswith("STATEMENT_PASSWORD") and v]
+    return list(dict.fromkeys(values + [v.strip() for v in values if v.strip()]))
 
 
 def token_ok(header):
@@ -376,10 +389,16 @@ def handle(method, headers, body, store=None):
     if not pdf_bytes.startswith(b"%PDF"):
         return 400, {"error": "Not a PDF."}
 
+    passwords = passwords_from_env()
     try:
-        statements = parse_pdf(pdf_bytes, passwords_from_env())
+        statements = parse_pdf(pdf_bytes, passwords)
     except Locked:
-        return 423, {"error": "None of the STATEMENT_PASSWORD_* values in Vercel open this PDF."}
+        # Say how many passwords this deployment has (never which), so a missing redeploy or a
+        # variable saved only for Preview is told apart from a wrong password.
+        if not passwords:
+            return 423, {"passwordsTried": 0, "error": "This deployment has no STATEMENT_PASSWORD_* variable. Add it in Vercel for Production, then redeploy."}
+        count = sum(1 for k, v in os.environ.items() if k.startswith("STATEMENT_PASSWORD") and v)
+        return 423, {"passwordsTried": count, "error": f"Tried {count} STATEMENT_PASSWORD_* value(s); none opens this PDF. Check the password format the bank's email gives."}
     except Unsupported:
         return 422, {"error": "Not an ICICI or HDFC savings account statement."}
     except Exception:

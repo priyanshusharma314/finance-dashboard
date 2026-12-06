@@ -100,6 +100,7 @@ function syncStatementEmails(props, base, token) {
   const batch = emails.slice(0, MAX_STATEMENT_EMAILS_PER_RUN);
   const imported = [];
   const locked = [];
+  let lockedReason = '';
   let skipped = 0;
   for (const message of batch) {
     const pdfs = message.getAttachments().filter((a) => a.getContentType() === 'application/pdf' || /\.pdf$/i.test(a.getName()));
@@ -107,7 +108,10 @@ function syncStatementEmails(props, base, token) {
       const response = post(base, token, '/api/ingest/statement', { pdf: Utilities.base64Encode(pdf.getBytes()) });
       const status = response.getResponseCode();
       if (status === 201) JSON.parse(response.getContentText()).statements.forEach((s) => imported.push(`${s.bank} ••${s.accountHint} ${s.periodFrom}→${s.periodTo} (${s.rows} rows${s.warnings.length ? `; ${s.warnings.join('; ')}` : ''})`));
-      else if (status === 423) locked.push(`"${message.getSubject()}" → ${pdf.getName()}`); // no STATEMENT_PASSWORD_* opens it
+      else if (status === 423) { // no STATEMENT_PASSWORD_* opens it
+        locked.push(`"${message.getSubject()}" → ${pdf.getName()}`);
+        lockedReason = JSON.parse(response.getContentText()).error || lockedReason;
+      }
       else if (status === 422) skipped += 1; // a PDF that isn't a savings account statement
       else throw new Error(`Dashboard answered ${status}: ${response.getContentText().slice(0, 200)}`); // retried next run
     }
@@ -117,7 +121,7 @@ function syncStatementEmails(props, base, token) {
   const left = emails.length - batch.length;
   console.log([
     `Read ${batch.length} statement email(s): ${imported.length} statement(s) imported${imported.length ? `:\n  ${imported.join('\n  ')}` : '.'}`,
-    locked.length ? `${locked.length} PDF(s) still locked. Add the password in Vercel as STATEMENT_PASSWORD_ICICI / STATEMENT_PASSWORD_HDFC, redeploy, then run resetStatements and syncAll:\n  ${locked.join('\n  ')}` : '',
+    locked.length ? `${locked.length} PDF(s) still locked. Dashboard says: ${lockedReason}\nAfter fixing it in Vercel and redeploying, run resetStatements and then syncAll:\n  ${locked.join('\n  ')}` : '',
     skipped ? `${skipped} other PDF(s) skipped (not a savings account statement).` : '',
     left ? `${left} older statement email(s) left for the next run.` : '',
   ].filter(Boolean).join('\n'));
