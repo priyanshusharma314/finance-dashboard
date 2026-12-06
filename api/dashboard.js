@@ -1,13 +1,33 @@
 import { isAuthenticated } from '../lib/auth.js';
-import { loadSummary } from '../lib/statements.js';
+import { CATEGORY_IDS, setOverride } from '../lib/categories.js';
+import { guessPendingCategories, loadSummary } from '../lib/statements.js';
+
+// GET   everything the dashboard shows
+// POST  { merchant, category }  file every payment to this merchant (past and future) under a category;
+//                               category "auto" goes back to the rules / AI guess.
+//       { action: "guess" }     let the AI sort merchants nothing recognised yet (needs GEMINI_API_KEY).
+
+async function post(request, response) {
+  if (!String(request.headers['content-type'] ?? '').includes('application/json')) return response.status(415).json({ error: 'Send JSON.' });
+  let body;
+  try { body = typeof request.body === 'string' ? JSON.parse(request.body || '{}') : request.body ?? {}; } catch { return response.status(400).json({ error: 'Invalid JSON.' }); }
+  if (body.action === 'guess') return response.status(200).json(await guessPendingCategories());
+
+  const merchant = typeof body.merchant === 'string' ? body.merchant.trim().slice(0, 120) : '';
+  const category = String(body.category ?? '');
+  if (!merchant) return response.status(400).json({ error: 'Say which merchant.' });
+  if (category !== 'auto' && !CATEGORY_IDS.has(category)) return response.status(400).json({ error: 'Pick one of the categories.' });
+  await setOverride(merchant, category);
+  return response.status(200).json({ ok: true });
+}
 
 export default async function handler(request, response) {
   response.setHeader('Cache-Control', 'no-store');
-  if (request.method !== 'GET') return response.status(405).json({ error: 'Method not allowed' });
   if (!isAuthenticated(request)) return response.status(401).json({ error: 'Sign in required' });
-
   try {
-    return response.status(200).json(await loadSummary());
+    if (request.method === 'GET') return response.status(200).json(await loadSummary());
+    if (request.method === 'POST') return await post(request, response);
+    return response.status(405).json({ error: 'Method not allowed' });
   } catch {
     return response.status(500).json({ error: 'Could not load your data.' });
   }

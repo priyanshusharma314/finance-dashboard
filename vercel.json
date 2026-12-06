@@ -1,6 +1,7 @@
 {
   "crons": [{ "path": "/api/daily-digest", "schedule": "0 2 * * *" }],
   "functions": {
+    "api/dashboard.js": { "maxDuration": 60 },
     "api/cas.py": { "maxDuration": 60, "excludeFiles": "{node_modules,src,dist,public}/**" },
     "api/ingest/statement.py": { "maxDuration": 60, "excludeFiles": "{node_modules,src,dist,public}/**" }
   },

@@ -29,6 +29,7 @@
         <div class="nav-links">
           <button class="nav-link active" data-target="top" title="Overview"><span aria-hidden="true">⌂</span><em>Overview</em></button>
           <button class="nav-link" data-target="spending" title="Spending"><span aria-hidden="true">▥</span><em>Spending</em></button>
+          <button class="nav-link" data-target="categories" title="Categories"><span aria-hidden="true">◑</span><em>Categories</em></button>
           <button class="nav-link" data-target="accounts" title="Cards &amp; accounts"><span aria-hidden="true">▭</span><em>Cards</em></button>
           <button class="nav-link" data-target="activity" title="Transactions"><span aria-hidden="true">⇅</span><em>Activity</em></button>
           <button class="nav-link" data-target="portfolio" title="Portfolio"><span aria-hidden="true">◔</span><em>Portfolio</em></button>
@@ -58,6 +59,7 @@
                   <p class="eyebrow"><span id="monthLabel">This month</span> · spent so far</p>
                   <h2 class="hero-total figure skel-text" id="heroSpent">—</h2>
                   <p class="trend" id="heroTrend"></p>
+                  <p class="hero-note" id="heroNote"></p>
                 </div>
                 <div class="spend-split" id="heroSplit"></div>
               </div>
@@ -72,12 +74,21 @@
             <section class="panel flow" id="spending">
               <div class="panel-head">
                 <div><p class="eyebrow">Last 6 months</p><h2>Spending flow</h2></div>
-                <div class="legend"><span><i class="bank"></i>Bank accounts</span><span><i class="card"></i>Credit cards</span></div>
+                <div class="flow-controls">
+                  <div class="toggle" role="group" aria-label="Split bars by"><button type="button" data-split="category" aria-pressed="true">Category</button><button type="button" data-split="account" aria-pressed="false">Account</button></div>
+                  <div class="legend" id="flowLegend"></div>
+                </div>
               </div>
               <div class="month-chart" id="monthlyChart"><div class="skel skel-chart"></div></div>
               <p class="readout" id="monthReadout" aria-live="polite"></p>
               <div class="subhead"><h3>Daily · <span id="chartTitle">this month</span></h3><p class="readout" id="dailyReadout"></p></div>
               <div class="daily" id="spendChart"><div class="skel skel-daily"></div></div>
+            </section>
+
+            <section class="panel categories-panel" id="categories">
+              <div class="panel-head"><div><p class="eyebrow">Where it went · <span id="categoryMonth">this month</span></p><h2>By category</h2></div></div>
+              <div class="category-wrap" id="categoryBreakdown"><div class="skel skel-donut"></div><div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div></div></div>
+              <div class="category-foot" id="categoryFoot"></div>
             </section>
 
             <div class="two-up">
@@ -86,7 +97,7 @@
                 <div class="donut-wrap" id="paidFrom"><div class="skel skel-donut"></div></div>
               </section>
               <section class="panel">
-                <div class="panel-head"><div><p class="eyebrow">Where it went</p><h2>Top merchants</h2></div></div>
+                <div class="panel-head"><div><p class="eyebrow">This month</p><h2>Top merchants</h2></div></div>
                 <div class="merchant-list" id="merchantList"><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
               </section>
             </div>
@@ -165,6 +176,21 @@
           <button type="button" class="button secondary" data-close>Cancel</button>
           <button type="submit" class="button primary" id="stockSubmit">Save</button>
         </div>
+      </form>
+    </dialog>
+
+    <dialog id="categoryDialog">
+      <form class="modal" id="categoryForm">
+        <p class="eyebrow">Category</p>
+        <h2 id="categoryMerchant">Merchant</h2>
+        <p class="modal-copy" id="categoryNow"></p>
+        <div class="category-picks" id="categoryPicks"></div>
+        <p class="login-error" id="categoryError" role="alert"></p>
+        <div class="modal-actions">
+          <button type="button" class="button secondary" id="categoryAuto" hidden>Use automatic</button>
+          <button type="button" class="button secondary" data-close>Cancel</button>
+        </div>
+        <p class="fine-print">Applies to every payment to this merchant, past and future. Investments and Transfers aren't counted as spending.</p>
       </form>
     </dialog>
 

@@ -37,6 +37,26 @@ const short = (paise) => { // ₹1.2L, ₹45k, ₹900 for chart labels
 
 let lastLoaded = 0;
 
+// Categories (ids match lib/categories.js). Investments and Transfers are kept apart from spending.
+const CATEGORIES = [
+  ['food', 'Food & dining', 'Food'], ['groceries', 'Groceries', 'Groceries'], ['travel', 'Travel & transport', 'Travel'],
+  ['bills', 'Bills & utilities', 'Bills'], ['rent', 'Rent & home', 'Rent & home'], ['shopping', 'Shopping', 'Shopping'],
+  ['subscriptions', 'Subscriptions', 'Subscriptions'], ['health', 'Health & fitness', 'Health'], ['entertainment', 'Entertainment', 'Fun'],
+  ['other', 'Other', 'Other'], ['investments', 'Investments', 'Investment'], ['transfers', 'Transfers', 'Transfer']
+];
+const CATEGORY = new Map(CATEGORIES.map(([id, label, tag]) => [id, { label, tag }]));
+const categoryLabel = (id) => CATEGORY.get(id)?.label ?? 'Other';
+const SOURCE_TEXT = { you: 'set by you', rule: 'recognised from the name', ai: 'guessed by AI' };
+
+// A payment's category as a small tag; tapping it lets you change it for that merchant.
+function categoryTag(t) {
+  if (t.kind !== 'debit' || !t.category) return '';
+  if (t.category === 'cardbill') return '<span class="cat-tag cat-cardbill" title="Card bill payment: the card\'s own purchases are counted instead">Card bill</span>';
+  const meta = CATEGORY.get(t.category) ?? CATEGORY.get('other');
+  const unsorted = t.categorySource === null || t.categorySource === undefined;
+  return `<button type="button" class="cat-tag cat-${esc(t.category)}${unsorted ? ' unsorted' : ''}" data-merchant="${esc(t.merchant)}" data-category="${esc(t.category)}" data-source="${esc(t.categorySource ?? '')}" title="${esc(`${meta.label}${unsorted ? ' · not recognised yet' : ` · ${SOURCE_TEXT[t.categorySource] ?? ''}`} — tap to change`)}">${t.categorySource === 'ai' ? '<i class="ai" aria-hidden="true">✦</i>' : ''}${esc(meta.tag)}</button>`;
+}
+
 function toast(message) {
   const el = $('#toast');
   el.textContent = message;
@@ -72,6 +92,9 @@ let activeIssuer = null; // the open card in the wallet stack
 let monthly = [];
 let selectedMonth = null;
 let daily = { points: [], last: 0, days: [], month: '' };
+let lastData = null;
+let flowSplit = 'category'; // Spending flow bars: split by category or by account
+let monthOrder = []; // categories in the flow chart, biggest over six months first
 
 // Figures in elements that are re-created on every render count up only on the first one.
 const figure = (el, value, format) => (animateNext ? countTo(el, value, format) : (el.textContent = format(value)));
@@ -84,6 +107,8 @@ function renderHero(data) {
   $('#heroCount').textContent = String(totals.count);
 
   renderSplit(data);
+  const apart = [[totals.investedPaise, 'invested'], [totals.transferredPaise, 'sent to people']].filter(([paise]) => paise > 0);
+  $('#heroNote').textContent = apart.length ? `Not counted as spending: ${apart.map(([paise, what]) => `${moneyRound(paise)} ${what}`).join(' · ')}` : '';
   const trend = $('#heroTrend');
   const diff = totals.spentPaise - totals.lastMonthToDatePaise;
   if (!totals.lastMonthToDatePaise) {
@@ -173,60 +198,133 @@ function pointDaily(index, resting = false) {
 
 // Six months of spending, bank accounts and cards stacked. Tap a month for its breakdown.
 const monthName = (key) => new Date(`${key}-15T12:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: IST, month: 'long', year: 'numeric' });
-function renderMonthly(data) {
+function renderMonthly(data, animate = animateNext) {
   monthly = data.monthly ?? [];
   if (!monthly.some((m) => m.month === selectedMonth)) selectedMonth = monthly.at(-1)?.month ?? null;
+  const totals = new Map();
+  for (const m of monthly) for (const [id, paise] of Object.entries(m.categories ?? {})) totals.set(id, (totals.get(id) ?? 0) + paise);
+  monthOrder = [...totals].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+  $('#flowLegend').innerHTML = flowSplit === 'account' ? '<span><i class="bank"></i>Bank accounts</span><span><i class="card"></i>Credit cards</span>' : '';
   const max = Math.max(...monthly.map((m) => m.spentPaise), 1);
   const chart = $('#monthlyChart');
   chart.innerHTML = monthly.map((m, i) => {
     const of = (paise) => (m.spentPaise ? ((paise / m.spentPaise) * 100).toFixed(2) : 0);
+    // Stacked top to bottom, so the biggest category sits at the bottom of the bar.
+    const parts = flowSplit === 'account'
+      ? `<span class="card" data-now="${of(m.cardSpentPaise)}"></span><span class="bank" data-now="${of(m.bankSpentPaise)}"></span>`
+      : [...monthOrder].reverse().filter((id) => m.categories?.[id]).map((id) => `<span class="cat-${esc(id)}" data-now="${of(m.categories[id])}"></span>`).join('');
     const on = m.month === selectedMonth;
     return `<button type="button" class="month${m.current ? ' current' : ''}${on ? ' selected' : ''}" data-month="${esc(m.month)}" aria-pressed="${on}" aria-label="${esc(`${monthName(m.month)}: ${moneyRound(m.spentPaise)}`)}">`
       + `<b>${m.spentPaise ? esc(m.current ? moneyRound(m.spentPaise) : short(m.spentPaise)) : ''}</b>`
       + `<span class="month-track"><span class="month-bar" data-grow data-dim="height" data-pct="${m.spentPaise ? Math.max(2, (m.spentPaise / max) * 100).toFixed(2) : 0}" data-delay="${120 + i * 70}">`
-      + `<span class="card" data-now="${of(m.cardSpentPaise)}"></span><span class="bank" data-now="${of(m.bankSpentPaise)}"></span></span></span>`
+      + `${parts}</span></span>`
       + `<small>${esc(m.label)}</small></button>`;
   }).join('');
   chart.querySelectorAll('[data-now]').forEach((el) => { el.style.height = `${el.dataset.now}%`; });
-  grow(chart, animateNext);
+  grow(chart, animate);
   showMonth();
 }
 
 function showMonth() {
   const m = monthly.find((x) => x.month === selectedMonth);
-  $('#monthReadout').innerHTML = m
-    ? `<b>${esc(monthName(m.month))}</b><strong>${esc(moneyRound(m.spentPaise))}</strong><span><i class="bank"></i>Bank ${esc(moneyRound(m.bankSpentPaise))}</span><span><i class="card"></i>Cards ${esc(moneyRound(m.cardSpentPaise))}</span>`
-    : '';
+  if (!m) { $('#monthReadout').innerHTML = ''; return; }
+  let parts;
+  if (flowSplit === 'account') {
+    parts = `<span><i class="bank"></i>Bank ${esc(moneyRound(m.bankSpentPaise))}</span><span><i class="card"></i>Cards ${esc(moneyRound(m.cardSpentPaise))}</span>`;
+  } else {
+    const list = Object.entries(m.categories ?? {}).sort((a, b) => b[1] - a[1]);
+    parts = list.slice(0, 4).map(([id, paise]) => `<span><i class="cat-${esc(id)}"></i>${esc(CATEGORY.get(id)?.tag ?? 'Other')} ${esc(moneyRound(paise))}</span>`).join('')
+      + (list.length > 4 ? `<em>+${list.length - 4} more</em>` : '');
+  }
+  $('#monthReadout').innerHTML = `<b>${esc(monthName(m.month))}</b><strong>${esc(moneyRound(m.spentPaise))}</strong>${parts}`;
 }
 
-// This month's spending per account as a donut drawn segment by segment (SVG attributes, no inline styles).
-function renderPaidFrom(data) {
-  const parts = data.accounts.filter((a) => a.spentPaise > 0).sort((a, b) => b.spentPaise - a.spentPaise);
-  const total = parts.reduce((s, a) => s + a.spentPaise, 0);
-  const box = $('#paidFrom');
-  if (!total) { box.innerHTML = empty('No spending recorded this month yet.'); return; }
+// A donut drawn segment by segment (SVG attributes, no inline styles). parts: [{ value, cls, title }].
+function donut(parts, { label, sub }) {
+  const total = parts.reduce((s, p) => s + p.value, 0);
   let offset = 25; // start at 12 o'clock; the circle's circumference is 100
   let before = 0;
   const gap = parts.length > 1 ? 0.8 : 0;
-  const rings = parts.map((a, i) => {
-    const share = (a.spentPaise / total) * 100;
+  const rings = parts.map((p) => {
+    const share = (p.value / total) * 100;
     const length = Math.max(share - gap, 0.3);
-    const ring = `<circle class="seg seg-${i % 6}" cx="21" cy="21" r="15.915" stroke-dasharray="${length.toFixed(2)} ${(100 - length).toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" data-grow data-dash="${length.toFixed(2)} ${(100 - length).toFixed(2)}" data-delay="${Math.round(200 + before * 8)}"><title>${esc(`${accountName(a)}: ${moneyRound(a.spentPaise)}`)}</title></circle>`;
+    const ring = `<circle class="seg ${p.cls}" cx="21" cy="21" r="15.915" stroke-dasharray="${length.toFixed(2)} ${(100 - length).toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" data-grow data-dash="${length.toFixed(2)} ${(100 - length).toFixed(2)}" data-delay="${Math.round(200 + before * 8)}"><title>${esc(p.title)}</title></circle>`;
     offset -= share;
     before += share;
     return ring;
   }).join('');
-  box.innerHTML = `<div class="donut"><svg viewBox="0 0 42 42" role="img" aria-label="Spending by account"><circle class="donut-track" cx="21" cy="21" r="15.915"></circle>${rings}</svg><div class="donut-centre"><b class="figure" id="donutTotal">${esc(short(total))}</b><small>${parts.length} account${parts.length === 1 ? '' : 's'}</small></div></div>`
-    + `<ul class="donut-legend">${parts.map((a, i) => `<li><i class="seg-${i % 6}"></i><span>${esc(accountName(a))}</span><b>${esc(moneyRound(a.spentPaise))}</b><em>${Math.round((a.spentPaise / total) * 100)}%</em></li>`).join('')}</ul>`;
+  return `<div class="donut"><svg viewBox="0 0 42 42" role="img" aria-label="${esc(label)}"><circle class="donut-track" cx="21" cy="21" r="15.915"></circle>${rings}</svg><div class="donut-centre"><b class="figure" data-total="${total}">${esc(short(total))}</b><small>${esc(sub)}</small></div></div>`;
+}
+
+// This month's spending per account.
+function renderPaidFrom(data) {
+  const spendOf = (a) => a.spendingPaise ?? a.spentPaise;
+  const parts = data.accounts.filter((a) => spendOf(a) > 0).sort((a, b) => spendOf(b) - spendOf(a));
+  const total = parts.reduce((s, a) => s + spendOf(a), 0);
+  const box = $('#paidFrom');
+  if (!total) { box.innerHTML = empty('No spending recorded this month yet.'); return; }
+  box.innerHTML = donut(parts.map((a, i) => ({ value: spendOf(a), cls: `seg-${i % 6}`, title: `${accountName(a)}: ${moneyRound(spendOf(a))}` })), { label: 'Spending by account', sub: `${parts.length} account${parts.length === 1 ? '' : 's'}` })
+    + `<ul class="donut-legend">${parts.map((a, i) => `<li><i class="seg-${i % 6}"></i><span>${esc(accountName(a))}</span><b>${esc(moneyRound(spendOf(a)))}</b><em>${Math.round((spendOf(a) / total) * 100)}%</em></li>`).join('')}</ul>`;
   grow(box, animateNext);
-  figure($('#donutTotal'), total, short);
+  figure(box.querySelector('[data-total]'), total, short);
   rise(box.querySelector('.donut-legend'), animateNext);
+}
+
+// This month's spending by category, with Investments and Transfers shown apart.
+let sorting = false; // the AI is sorting new merchants right now
+function renderCategories(data, animate = animateNext) {
+  const c = data.categories ?? { spending: [], apart: [], pending: 0, ai: false };
+  $('#categoryMonth').textContent = data.monthLabel;
+  const total = c.spending.reduce((s, x) => s + x.spentPaise, 0);
+  const box = $('#categoryBreakdown');
+  if (!total) {
+    box.innerHTML = empty('No spending recorded this month yet.');
+  } else {
+    const top = c.spending[0].spentPaise;
+    box.innerHTML = donut(c.spending.map((x) => ({ value: x.spentPaise, cls: `cat-${x.id}`, title: `${categoryLabel(x.id)}: ${moneyRound(x.spentPaise)}` })), { label: 'Spending by category', sub: 'spent' })
+      + `<ul class="category-list">${c.spending.map((x, i) => `<li class="cat-${esc(x.id)}"><i></i><span class="cat-name"><b>${esc(categoryLabel(x.id))}</b><small>${esc(x.merchants.join(', '))}${x.count > x.merchants.length ? ` · ${x.count} payments` : ''}</small></span><b>${esc(moneyRound(x.spentPaise))}</b><em>${Math.round((x.spentPaise / total) * 100)}%</em><span class="cat-bar"><span data-grow data-pct="${((x.spentPaise / top) * 100).toFixed(2)}" data-delay="${300 + i * 60}"></span></span></li>`).join('')}</ul>`;
+    grow(box, animate);
+    figure(box.querySelector('[data-total]'), total, short);
+    rise(box.querySelector('.category-list'), animate);
+  }
+  const apart = c.apart.length
+    ? `<span class="apart-label">Kept apart</span>${c.apart.map((x) => `<span class="apart-chip cat-${esc(x.id)}"><i></i>${esc(categoryLabel(x.id))} <b>${esc(moneyRound(x.spentPaise))}</b></span>`).join('')}`
+    : '';
+  const plural = (n) => `${n} merchant${n === 1 ? '' : 's'}`;
+  let note;
+  if (sorting) note = `<span class="category-note busy"><span class="spark" aria-hidden="true">✦</span>Sorting ${plural(c.pending)} with AI…</span>`;
+  else if (c.pending && c.ai) note = `<span class="category-note"><span class="spark" aria-hidden="true">✦</span>${plural(c.pending)} left in Other for now; AI will try again later</span>`;
+  else if (c.pending) note = `<span class="category-note">${plural(c.pending)} not recognised yet are in Other · tap a tag to sort</span>`;
+  else note = '<span class="category-note">Tap any category tag to change it</span>';
+  $('#categoryFoot').innerHTML = apart + note;
+}
+
+// Merchants the rules don't know: ask the AI in the background (a few rounds per visit), then refresh.
+let sortRounds = 0;
+async function sortNewMerchants() {
+  if (sorting || sortRounds >= 3) return;
+  sorting = true;
+  sortRounds += 1;
+  renderCategories(lastData, false);
+  let result = null;
+  try {
+    const response = await fetch('/api/dashboard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'guess' }) });
+    if (response.ok) result = await response.json();
+  } catch { /* try again on the next visit */ }
+  sorting = false;
+  if (result?.sorted) {
+    toast(`AI sorted ${result.sorted} merchant${result.sorted === 1 ? '' : 's'} into categories`);
+    await load({ quiet: true });
+  } else {
+    sortRounds = 3; // off, paused or failing: don't keep asking during this visit
+    renderCategories(lastData, false);
+  }
 }
 
 function renderMerchants(data) {
   const list = $('#merchantList');
   list.innerHTML = data.topMerchants.length
-    ? data.topMerchants.map((m, i) => `<div class="merchant"><span class="rank">${i + 1}</span><span class="merchant-name"><b>${esc(m.merchant)}</b><small>${m.count} payment${m.count === 1 ? '' : 's'}</small></span><strong>${esc(moneyRound(m.spentPaise))}</strong></div>`).join('')
+    ? data.topMerchants.map((m, i) => `<div class="merchant"><span class="rank">${i + 1}</span><span class="merchant-name"><b>${esc(m.merchant)}</b><small>${categoryTag({ ...m, kind: 'debit' })}${m.count} payment${m.count === 1 ? '' : 's'}</small></span><strong>${esc(moneyRound(m.spentPaise))}</strong></div>`).join('')
     : empty('No spending recorded this month yet.');
   rise(list, animateNext);
 }
@@ -317,7 +415,7 @@ function renderAccounts(data) {
 function renderActivity(data) {
   const list = $('#transactionsList');
   list.innerHTML = data.recent.length
-    ? data.recent.map((t) => `<div class="transaction-row"><span class="transaction-icon ${t.kind === 'credit' ? 'in' : t.card ? 'card' : 'out'}">${t.kind === 'credit' ? '↙' : '↗'}</span><span class="transaction-name"><b>${esc(t.merchant)}</b><small>${esc(t.fromStatement ? `${shortDate(t.receivedAt)} · from statement` : when(t.receivedAt))} · ${esc(accountName(t))}${t.cardBill ? ' · card bill, not counted as spending' : ''}</small></span><strong class="${t.kind === 'credit' ? 'positive' : ''}">${t.kind === 'credit' ? '+' : '−'}${esc(money(t.amountPaise))}</strong></div>`).join('')
+    ? data.recent.map((t) => `<div class="transaction-row"><span class="transaction-icon ${t.kind === 'credit' ? 'in' : t.card ? 'card' : 'out'}">${t.kind === 'credit' ? '↙' : '↗'}</span><span class="transaction-name"><b>${esc(t.merchant)}</b><small>${categoryTag(t)}${esc(t.fromStatement ? `${shortDate(t.receivedAt)} · from statement` : when(t.receivedAt))} · ${esc(accountName(t))}</small></span><strong class="${t.kind === 'credit' ? 'positive' : t.cardBill || ['investments', 'transfers'].includes(t.category) ? 'apart' : ''}">${t.kind === 'credit' ? '+' : '−'}${esc(money(t.amountPaise))}</strong></div>`).join('')
     : empty('No transactions yet. They appear here as bank SMS arrive.');
   rise(list, animateNext);
 }
@@ -521,10 +619,12 @@ function renderStatements(data) {
 }
 
 function render(data) {
+  lastData = data;
   renderHero(data);
   renderMetrics(data);
   renderMonthly(data);
   renderChart(data);
+  renderCategories(data);
   renderPaidFrom(data);
   renderMerchants(data);
   renderAccounts(data);
@@ -549,6 +649,7 @@ async function load({ quiet = false } = {}) {
     if (!response.ok) throw new Error(data.error || 'Could not load your data.');
     enter();
     render(data);
+    if (data.categories?.ai && data.categories.pending) sortNewMerchants();
     await loadPortfolio();
     lastLoaded = Date.now();
     if (!quiet) toast('Up to date');
@@ -586,9 +687,9 @@ $('#loginForm').addEventListener('submit', async (event) => {
 document.querySelectorAll('[data-action="logout"]').forEach((button) => button.addEventListener('click', async () => {
   await fetch('/api/logout', { method: 'POST' }).catch(() => {});
   // Clear rendered figures so they aren't left in the page behind the login screen.
-  ['#accountsList', '#cardStack', '#cardNote', '#transactionsList', '#merchantList', '#spendChart', '#monthlyChart', '#paidFrom', '#statementList', '#heroSplit'].forEach((s) => { $(s).innerHTML = ''; });
+  ['#accountsList', '#cardStack', '#cardNote', '#transactionsList', '#merchantList', '#spendChart', '#monthlyChart', '#paidFrom', '#statementList', '#heroSplit', '#categoryBreakdown', '#categoryFoot', '#flowLegend'].forEach((s) => { $(s).innerHTML = ''; });
   ['#heroSpent', '#heroReceived', '#balanceValue', '#todayValue', '#biggestValue'].forEach((s) => countTo($(s), null));
-  ['#heroCount', '#heroTrend', '#monthReadout', '#dailyReadout'].forEach((s) => { $(s).textContent = ''; });
+  ['#heroCount', '#heroTrend', '#heroNote', '#monthReadout', '#dailyReadout'].forEach((s) => { $(s).textContent = ''; });
   clearPortfolio();
   animateNext = true;
   animatePortfolio = true;
@@ -682,6 +783,58 @@ $('#portfolio').addEventListener('click', async (event) => {
 });
 
 $('#refreshBtn').addEventListener('click', () => load());
+
+// Spending flow: split the bars by category or by account.
+document.querySelector('#spending .toggle').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-split]');
+  if (!button || button.dataset.split === flowSplit || !lastData) return;
+  flowSplit = button.dataset.split;
+  document.querySelectorAll('#spending .toggle [data-split]').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+  renderMonthly(lastData, true);
+});
+
+// Category tags: tap one to file that merchant (every payment, past and future) under another category.
+let categoryTarget = null;
+document.addEventListener('click', (event) => {
+  const tag = event.target.closest('button.cat-tag[data-merchant]');
+  if (!tag) return;
+  const { merchant, category, source } = tag.dataset;
+  categoryTarget = { merchant, category, source };
+  $('#categoryMerchant').textContent = merchant;
+  $('#categoryNow').textContent = source
+    ? `Now: ${categoryLabel(category)}, ${SOURCE_TEXT[source] ?? 'automatic'}.`
+    : 'Not recognised yet, so it is in Other. Pick where it belongs.';
+  $('#categoryPicks').innerHTML = CATEGORIES.map(([id, label]) => `<button type="button" class="cat-${esc(id)}" data-pick="${esc(id)}" aria-pressed="${id === category && source ? 'true' : 'false'}"><i></i><span>${esc(label)}${id === 'investments' || id === 'transfers' ? '<small>not spending</small>' : ''}</span></button>`).join('');
+  $('#categoryAuto').hidden = source !== 'you';
+  $('#categoryError').textContent = '';
+  $('#categoryDialog').showModal();
+});
+
+async function saveCategory(category) {
+  if (!categoryTarget) return;
+  const picks = $('#categoryPicks');
+  picks.classList.add('busy');
+  $('#categoryError').textContent = '';
+  try {
+    const response = await fetch('/api/dashboard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ merchant: categoryTarget.merchant, category }) });
+    if (response.status === 401) { $('#categoryDialog').close(); return showLogin(); }
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "Couldn't save that. Try again.");
+    $('#categoryDialog').close();
+    toast(category === 'auto' ? `${categoryTarget.merchant} is back to automatic` : `${categoryTarget.merchant} → ${categoryLabel(category)}`);
+    await load({ quiet: true });
+  } catch (error) {
+    $('#categoryError').textContent = error.message;
+  } finally {
+    picks.classList.remove('busy');
+  }
+}
+$('#categoryPicks').addEventListener('click', (event) => {
+  const pick = event.target.closest('[data-pick]');
+  if (pick) saveCategory(pick.dataset.pick);
+});
+$('#categoryAuto').addEventListener('click', () => saveCategory('auto'));
+$('#categoryForm').addEventListener('submit', (event) => event.preventDefault());
 
 // Charts: tap a month for its breakdown; hover or drag across the daily line to read any day.
 $('#monthlyChart').addEventListener('click', (event) => {
