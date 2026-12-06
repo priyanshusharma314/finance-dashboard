@@ -827,7 +827,9 @@ function render(data) {
   $('#appView').classList.remove('is-loading');
   animateNext = false;
   const hour = Number(new Date().toLocaleTimeString('en-GB', { timeZone: IST, hour: '2-digit', hourCycle: 'h23' }));
+  const today = new Date().toLocaleDateString('en-IN', { timeZone: IST, weekday: 'long', day: 'numeric', month: 'long' });
   $('#greeting').textContent = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  $('#greeting').append(Object.assign(document.createElement('span'), { className: 'greeting-date', textContent: ` · ${today}` }));
   $('#updatedAt').textContent = `Updated ${new Date(data.generatedAt).toLocaleTimeString('en-IN', { timeZone: IST, hour: 'numeric', minute: '2-digit' })}`;
 }
 

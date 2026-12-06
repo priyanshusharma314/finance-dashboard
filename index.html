@@ -41,13 +41,16 @@
 
       <div class="content">
         <header class="topbar">
-          <div>
-            <p class="greeting" id="greeting">Hello</p>
-            <h1>Kosh</h1>
+          <div class="brand">
+            <span class="rail-mark brand-mark" aria-hidden="true">₹</span>
+            <div>
+              <h1 class="wordmark">Kosh</h1>
+              <p class="greeting" id="greeting">Hello</p>
+            </div>
           </div>
           <div class="header-actions">
             <span class="updated"><i class="live-dot"></i><span id="updatedAt">Loading…</span></span>
-            <button class="button secondary" id="refreshBtn"><span class="spin" aria-hidden="true">↻</span> Refresh</button>
+            <button class="button secondary" id="refreshBtn" aria-label="Refresh" title="Refresh"><span class="spin" aria-hidden="true">↻</span><span class="button-label"> Refresh</span></button>
             <button class="button secondary mobile-only" data-action="logout">Sign out</button>
           </div>
         </header>
