@@ -944,8 +944,17 @@ function renderEpf(data) {
     trend.className = 'trend';
     trend.textContent = `Checked ${shortDate(e.checkedAt)}`;
   }
-  const chips = [['Your share', e.employeePaise], ['Employer share', e.employerPaise], ['Pension (EPS)', e.pensionPaise]];
-  $('#epfStats').innerHTML = chips.map(([label, v]) => `<div><span>${esc(label)}</span><strong>${esc(moneyRound(v))}</strong></div>`).join('');
+  // Interest comes from forwarded passbooks only; the EPFO bot's balance reply doesn't show it.
+  const interestTitle = e.interest?.length
+    ? `Interest credited: ${e.interest.map((y) => `${fyLabel(y.fy)} ${moneyRound(y.paise)}`).join(', ')}. It's already part of your share and the employer share.`
+    : 'No interest credited in the passbook yet. EPFO credits it once a year, for the year to March.';
+  const chips = [
+    ['Your share', e.employeePaise],
+    ['Employer share', e.employerPaise],
+    ...(e.interestPaise !== null && e.interestPaise !== undefined ? [['Interest earned', e.interestPaise, interestTitle]] : []),
+    ['Pension (EPS)', e.pensionPaise]
+  ];
+  $('#epfStats').innerHTML = chips.map(([label, v, title]) => `<div${title ? ` title="${esc(title)}"` : ''}><span>${esc(label)}</span><strong>${esc(moneyRound(v))}</strong></div>`).join('');
   const shares = e.employeePaise + e.employerPaise;
   const parts = shares ? [['Your share', e.employeePaise], ['Employer share', e.employerPaise]].filter(([, v]) => v > 0) : [];
   $('#epfSplit').innerHTML = parts.map(([label, v], i) => `<span class="cat-${i}" data-grow data-delay="${200 + i * 90}" data-pct="${((v / shares) * 100).toFixed(2)}" title="${esc(label)}"></span>`).join('');
