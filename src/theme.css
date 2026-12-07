@@ -44,16 +44,39 @@ html { scroll-behavior: smooth; }
 body {
   margin: 0;
   min-height: 100vh;
-  background:
-    radial-gradient(1000px 560px at 85% -12%, rgba(214, 183, 122, .09), transparent 60%),
-    radial-gradient(900px 600px at -5% 105%, rgba(90, 118, 220, .12), transparent 60%),
-    var(--bg);
-  background-attachment: fixed;
+  background: var(--bg);
   color: var(--text);
   font: 400 14px/1.45 'Satoshi', system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
+/* Backdrop: a fixed layer behind everything (iPhone Safari ignores background-attachment: fixed,
+   so the glows live on their own element). Three soft lights drift very slowly; a fine grain
+   over them stops the gradients from banding. Colours are custom properties so the month's mood
+   can shift them smoothly. Panels are partly see-through so the light reaches them; no
+   backdrop blur, since the lights are already soft and re-blurring them as they drift is costly. */
+@property --glow-a { syntax: '<color>'; inherits: true; initial-value: rgba(214, 183, 122, .2); }
+@property --glow-b { syntax: '<color>'; inherits: true; initial-value: rgba(90, 118, 220, .22); }
+@property --glow-c { syntax: '<color>'; inherits: true; initial-value: rgba(125, 151, 234, .09); }
+body { transition: --glow-a 2.4s ease, --glow-b 2.4s ease, --glow-c 2.4s ease; }
+.backdrop { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.backdrop i { position: absolute; border-radius: 50%; will-change: transform; }
+.backdrop i:nth-child(1) { width: 85vmax; height: 70vmax; right: -22vmax; top: -32vmax; background: radial-gradient(closest-side, var(--glow-a), transparent); animation: glow-a 46s ease-in-out infinite alternate; }
+.backdrop i:nth-child(2) { width: 85vmax; height: 75vmax; left: -26vmax; bottom: -36vmax; background: radial-gradient(closest-side, var(--glow-b), transparent); animation: glow-b 58s ease-in-out infinite alternate; }
+.backdrop i:nth-child(3) { width: 60vmax; height: 50vmax; left: 30%; top: 35%; background: radial-gradient(closest-side, var(--glow-c), transparent); animation: glow-c 70s ease-in-out infinite alternate; }
+.backdrop::after {
+  content: ''; position: absolute; inset: 0; opacity: .05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1.6 0 0 0 -.62'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+@keyframes glow-a { to { transform: translate(-9vw, 7vh) scale(1.1); } }
+@keyframes glow-b { to { transform: translate(8vw, -9vh) scale(1.14); } }
+@keyframes glow-c { to { transform: translate(-14vw, -10vh) scale(.9); } }
+
+/* Mood (src/main.js, moodOf): gold and a touch of green when spending is on pace, coral when budgets
+   are running over. In between keeps the usual colours. */
+body[data-mood="good"] { --glow-a: rgba(222, 190, 120, .26); --glow-c: rgba(99, 201, 157, .12); }
+body[data-mood="tight"] { --glow-a: rgba(240, 139, 109, .22); --glow-c: rgba(240, 139, 109, .08); }
+
 h1, h2, h3, h4, p { margin: 0; }
 button { font: inherit; color: inherit; }
 small { font-size: 12px; }
@@ -128,7 +151,7 @@ small { font-size: 12px; }
 
 .panel {
   position: relative; min-width: 0; padding: 26px; scroll-margin-top: 18px;
-  background: linear-gradient(180deg, #161d33, #121829); border: 1px solid var(--line-soft); border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(24, 31, 56, .55), rgba(18, 24, 41, .48)); border: 1px solid var(--line-soft); border-radius: var(--radius);
   box-shadow: var(--shadow), inset 0 1px 0 var(--hairline);
 }
 .panel-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 16px; }
@@ -204,7 +227,7 @@ small { font-size: 12px; }
 .tab-pane.tab-on { animation: rise-in .35s var(--ease); }
 
 /* Hero, with a slow pale-cyan and lavender glow */
-.hero { padding: 30px; overflow: hidden; isolation: isolate; background: linear-gradient(165deg, #1a2240 0%, #131a2d 70%); }
+.hero { padding: 30px; overflow: hidden; isolation: isolate; background: linear-gradient(165deg, rgba(30, 38, 72, .62) 0%, rgba(19, 26, 45, .5) 70%); }
 .hero::before, .hero::after { content: ''; position: absolute; border-radius: 50%; z-index: -1; pointer-events: none; filter: blur(12px); }
 .hero::before { width: 520px; height: 520px; right: -180px; top: -300px; background: radial-gradient(circle, rgba(214, 183, 122, .16), transparent 64%); animation: drift 18s ease-in-out infinite alternate; }
 .hero::after { width: 420px; height: 420px; left: 30%; bottom: -320px; background: radial-gradient(circle, rgba(125, 151, 234, .16), transparent 64%); animation: drift 22s ease-in-out infinite alternate-reverse; }

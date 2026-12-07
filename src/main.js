@@ -321,6 +321,20 @@ function renderCategories(data, animate = animateNext) {
   $('#categoryFoot').innerHTML = warn + apart + note;
 }
 
+// The background's mood (theme.css): coral when one budget is more than 10% over or two are
+// running fast or over, gold when every budget is on pace, the usual colours otherwise.
+function moodOf(budgets = []) {
+  if (!budgets.length) return null;
+  const off = budgets.filter((b) => b.status !== 'ok');
+  if (off.length >= 2 || off.some((b) => b.status === 'over' && b.spentPaise > b.budgetPaise * 1.1)) return 'tight';
+  return off.length ? null : 'good';
+}
+function renderMood(data) {
+  const mood = moodOf(data.budgets);
+  if (mood) document.body.dataset.mood = mood;
+  else delete document.body.dataset.mood;
+}
+
 // Merchants the rules don't know: ask the AI in the background (a few rounds per visit), then refresh.
 let sortRounds = 0;
 async function sortNewMerchants() {
@@ -1427,6 +1441,7 @@ function render(data) {
   renderMonthly(data);
   renderChart(data);
   renderCategories(data);
+  renderMood(data);
   renderPaidFrom(data);
   renderMerchants(data);
   renderAccounts(data);
