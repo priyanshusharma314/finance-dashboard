@@ -72,6 +72,27 @@ body { transition: --glow-a 2.4s ease, --glow-b 2.4s ease, --glow-c 2.4s ease; }
 @keyframes glow-b { to { transform: translate(8vw, -9vh) scale(1.14); } }
 @keyframes glow-c { to { transform: translate(-14vw, -10vh) scale(.9); } }
 
+/* Line art: a monument in fine gold lines behind the top of the page, sitting to the right on wide
+   screens and centred on phones. It fades in, scrolls a little slower than the page and fades out
+   below the fold. */
+.art {
+  position: absolute; top: 0; left: 0; right: 0; height: min(1150px, 140vh); z-index: -1; overflow: hidden; pointer-events: none;
+  -webkit-mask-image: linear-gradient(transparent 16px, #000 90px, #000 60%, transparent 99%); mask-image: linear-gradient(transparent 16px, #000 90px, #000 60%, transparent 99%);
+}
+.art img {
+  position: absolute; top: 0; right: 1%; height: 100%; width: auto; max-width: none; opacity: .5;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%); mask-image: linear-gradient(90deg, transparent, #000 22%);
+  animation: fade-in 2.4s ease both;
+}
+@supports (animation-timeline: scroll()) {
+  .art { animation: art-drift linear both; animation-timeline: scroll(root); animation-range: 0 900px; }
+  @keyframes art-drift { to { transform: translateY(300px); } }
+}
+@media (max-width: 700px) {
+  .art { height: 700px; }
+  .art img { right: auto; left: 50%; top: 40px; width: 128vw; height: auto; transform: translateX(-50%); opacity: .42; -webkit-mask-image: none; mask-image: none; }
+}
+
 /* Mood (src/main.js, moodOf): gold and a touch of green when spending is on pace, coral when budgets
    are running over. In between keeps the usual colours. */
 body[data-mood="good"] { --glow-a: rgba(222, 190, 120, .26); --glow-c: rgba(99, 201, 157, .12); }
@@ -132,7 +153,7 @@ small { font-size: 12px; }
 .ask-form input::placeholder { color: var(--faint); }
 .ask-form input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 4px var(--accent-soft); }
 .ask-suggest { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0 25px; }
-.ask-suggest button { border: 1px solid var(--line-soft); background: transparent; color: var(--muted); font: 500 12px var(--label); padding: 5px 11px; border-radius: 999px; cursor: pointer; transition: color .2s, border-color .2s; }
+.ask-suggest button { border: 1px solid var(--line-soft); background: rgba(11, 15, 30, .45); color: var(--muted); font: 500 12px var(--label); padding: 5px 11px; border-radius: 999px; cursor: pointer; transition: color .2s, border-color .2s; }
 .ask-suggest button:hover { color: var(--text); border-color: var(--line); }
 .ask-result:empty { display: none; }
 .ask-result { margin: 16px 0 2px 25px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
