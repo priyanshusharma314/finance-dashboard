@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy · Kosh</title>
+  <link rel="stylesheet" href="/privacy.css">
+</head>
+<body>
+  <main>
+    <p class="brand">Kosh</p>
+    <h1>Privacy policy</h1>
+    <p class="updated">Last updated 7 December 2026</p>
+
+    <p>Kosh is a private personal-finance dashboard run by one person for their own accounts. It is not a public service: nobody else can sign up, and its WhatsApp bot answers only the owner's own phone number.</p>
+
+    <h2>What the WhatsApp bot does</h2>
+    <p>The owner forwards their EPF passbook PDF, or the EPFO bot's balance reply, to Kosh's WhatsApp number. Kosh downloads the file through the WhatsApp Business Platform, reads the figures from it, replies with a short confirmation and then discards the file.</p>
+    <p>Messages from any number other than the owner's are ignored. Kosh does not read or store them.</p>
+
+    <h2>What is stored</h2>
+    <ul>
+      <li>EPF balances (your share, employer share and pension), the date of the latest contribution, the last four digits of the PF member ID and the employer's name.</li>
+      <li>Yearly totals and monthly contribution amounts taken from the passbook.</li>
+      <li>WhatsApp message IDs for seven days, so the same message is never processed twice.</li>
+    </ul>
+    <p>Kosh does not keep the PDF, the UAN, the full member ID, the member's name, date of birth or wage figures.</p>
+
+    <h2>Where it is kept and who sees it</h2>
+    <p>Data is stored in a private database used only by this dashboard and is shown only to the signed-in owner. It is never sold, shared with anyone or used for advertising. Kosh relies on Vercel (hosting), Upstash (database) and Meta's WhatsApp Business Platform (message delivery), each under their own terms.</p>
+
+    <h2 id="deletion">Deleting data</h2>
+    <p>The owner can remove any EPF account, along with its history and passbook figures, from the EPF panel of the dashboard using the ✕ next to the account. Message IDs expire on their own after seven days. Messages already sent remain in WhatsApp under WhatsApp's own policies.</p>
+  </main>
+</body>
+</html>
