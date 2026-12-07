@@ -34,6 +34,7 @@
           <button class="nav-link" data-target="watch" title="Subscriptions &amp; alerts"><span aria-hidden="true">↺</span><em>Subscriptions</em></button>
           <button class="nav-link" data-target="activity" title="Transactions"><span aria-hidden="true">⇅</span><em>Activity</em></button>
           <button class="nav-link" data-target="portfolio" title="Portfolio"><span aria-hidden="true">◔</span><em>Portfolio</em></button>
+          <button class="nav-link" data-target="epf" title="EPF"><span aria-hidden="true">◫</span><em>EPF</em></button>
           <button class="nav-link" data-target="scan" title="Fund scan"><span aria-hidden="true">◎</span><em>Fund scan</em></button>
           <button class="nav-link" data-target="tax" title="Tax view"><span aria-hidden="true">%</span><em>Tax view</em></button>
           <button class="nav-link" data-target="statements" title="Statements"><span aria-hidden="true">≡</span><em>Statements</em></button>
@@ -144,6 +145,24 @@
               <div id="casCheck"></div>
             </section>
 
+            <section class="panel epf-panel is-loading" id="epf">
+              <div class="panel-head">
+                <div>
+                  <p class="eyebrow">EPF · provident fund</p>
+                  <h2 class="big-figure figure skel-text" id="epfValue">—</h2>
+                  <p class="trend" id="epfTrend"></p>
+                </div>
+                <div class="panel-actions">
+                  <button class="button secondary" data-open="epfDialog">↻ Update EPF</button>
+                </div>
+              </div>
+              <div class="portfolio-stats" id="epfStats"></div>
+              <div class="allocation" id="epfSplit"></div>
+              <div class="allocation-legend" id="epfLegend"></div>
+              <div class="epf-accounts" id="epfAccounts"></div>
+              <p class="fine-print" id="epfNote"></p>
+            </section>
+
             <section class="panel scan-panel is-loading" id="scan" hidden>
               <div class="panel-head">
                 <div>
@@ -247,6 +266,21 @@
           <button type="submit" class="button primary" id="casSubmit">Upload</button>
         </div>
         <p class="fine-print">The PDF and password are used once to read your holdings, then discarded. Only fund names, units and cost are saved. A new upload replaces the previous one.</p>
+      </form>
+    </dialog>
+
+    <dialog id="epfDialog">
+      <form class="modal" id="epfForm">
+        <p class="eyebrow">EPF</p>
+        <h2>Update your EPF</h2>
+        <p class="modal-copy">Easiest: forward the EPFO passbook PDF to Kosh's WhatsApp bot. Or here: in WhatsApp, ask the EPFO bot for <b>Check Balance</b> (it sends an OTP). Long-press its <b>“Your EPF Balance”</b> reply, tap <b>Copy</b> and paste it here. If you have more than one Member ID, check each and paste the replies together.</p>
+        <label class="field-label">EPFO's reply<textarea id="epfText" rows="7" maxlength="100000" autocomplete="off" spellcheck="false" required placeholder="Your EPF Balance&#10;Total PF Balance: ₹…&#10;Employee Share: ₹…"></textarea></label>
+        <p class="login-error" id="epfError" role="alert"></p>
+        <div class="modal-actions">
+          <button type="button" class="button secondary" data-close>Cancel</button>
+          <button type="submit" class="button primary" id="epfSubmit">Save</button>
+        </div>
+        <p class="fine-print">Only the amounts, the contribution date and the last 4 digits of each Member ID are saved (a forwarded passbook adds your employer's name and monthly contributions). Your UAN, name and date of birth aren't.</p>
       </form>
     </dialog>
 

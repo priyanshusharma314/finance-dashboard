@@ -901,6 +901,122 @@ function clearPortfolio() {
   $('#portfolioTrend').textContent = '';
 }
 
+// --- EPF ----------------------------------------------------------------------------------------
+
+const STALE_EPF_DAYS = 35;
+const epfName = (a) => (a.employer ? `${dpName(a.employer.replace(/\bPVT\.?\s*LTD\.?$/i, ''))} ••${a.label}` : a.label ? `PF account ••${a.label}` : 'PF account');
+const fyLabel = (fy) => `FY ${fy}`;
+// The latest year in the passbook with something in it: interest credited, else contributions so far.
+function passbookLine(p) {
+  if (!p) return '';
+  const sum = (x) => (x ? x.employeePaise + x.employerPaise : 0);
+  const withInterest = p.years.filter((y) => sum(y.interest) > 0).at(-1);
+  const parts = [];
+  if (withInterest) parts.push(`Interest ${fyLabel(withInterest.fy)} ${moneyRound(sum(withInterest.interest))}`);
+  const latest = p.years.at(-1);
+  if (latest && sum(latest.contributions) > 0) parts.push(`${fyLabel(latest.fy)} so far ${moneyRound(sum(latest.contributions))}`);
+  if (latest && sum(latest.withdrawals) > 0) parts.push(`withdrawn ${moneyRound(sum(latest.withdrawals))}`);
+  return parts.join(' · ');
+}
+
+function renderEpf(data) {
+  const e = data.epf;
+  const panel = $('#epf');
+  panel.classList.remove('is-loading');
+  if (!e) {
+    $('#epfValue').textContent = '—';
+    $('#epfNote').textContent = "Couldn't load your EPF just now.";
+    return;
+  }
+  if (!e.accounts.length) {
+    countTo($('#epfValue'), null);
+    $('#epfValue').textContent = 'Not added yet';
+    ['#epfTrend', '#epfStats', '#epfSplit', '#epfLegend', '#epfNote'].forEach((s) => { $(s).innerHTML = ''; });
+    $('#epfAccounts').innerHTML = '<ol class="setup-steps"><li>In WhatsApp, ask the <b>EPFO bot</b> for your balance. It sends an OTP, so Kosh can\'t do this part for you.</li><li>Tap <b>Download Passbook</b> and <b>forward the PDF to Kosh\'s WhatsApp bot</b>. It reads it and replies with what it saved. Have more than one Member ID? Do each one.</li><li>No bot set up yet? Copy the <b>“Your EPF Balance”</b> reply instead, tap <b>Update EPF</b> and paste it.</li></ol>';
+    return;
+  }
+  countTo($('#epfValue'), e.totalPaise, moneyRound);
+  const trend = $('#epfTrend');
+  if (e.changePaise !== null) {
+    trend.className = `trend ${tone(e.changePaise)}`;
+    trend.innerHTML = `<b>${esc(signed(e.changePaise))}</b> <span>since your check on ${esc(shortDate(e.changeSince))}</span>`;
+  } else {
+    trend.className = 'trend';
+    trend.textContent = `Checked ${shortDate(e.checkedAt)}`;
+  }
+  const chips = [['Your share', e.employeePaise], ['Employer share', e.employerPaise], ['Pension (EPS)', e.pensionPaise]];
+  $('#epfStats').innerHTML = chips.map(([label, v]) => `<div><span>${esc(label)}</span><strong>${esc(moneyRound(v))}</strong></div>`).join('');
+  const shares = e.employeePaise + e.employerPaise;
+  const parts = shares ? [['Your share', e.employeePaise], ['Employer share', e.employerPaise]].filter(([, v]) => v > 0) : [];
+  $('#epfSplit').innerHTML = parts.map(([label, v], i) => `<span class="cat-${i}" data-grow data-delay="${200 + i * 90}" data-pct="${((v / shares) * 100).toFixed(2)}" title="${esc(label)}"></span>`).join('');
+  grow($('#epfSplit'), animateNext);
+  $('#epfLegend').innerHTML = parts.map(([label, v], i) => `<span><i class="cat-${i}"></i>${esc(label)} <b>${esc(pct(v / shares))}</b></span>`).join('');
+
+  $('#epfAccounts').innerHTML = e.accounts.map((a) => {
+    const status = a.lastContribution
+      ? (a.active ? `Last contribution ${ymdDate(a.lastContribution)}` : `No contribution since ${fullDay(a.lastContribution)}`)
+      : 'Contribution date not shown';
+    const split = a.employeePaise !== null && a.employerPaise !== null ? `You ${moneyRound(a.employeePaise)} · employer ${moneyRound(a.employerPaise)}` : '';
+    const change = a.changePaise ? signed(a.changePaise) : `checked ${shortDate(a.checkedAt)}`;
+    return `<div class="epf-row"><span class="monogram${a.active ? '' : ' idle'}" aria-hidden="true">PF</span><span class="watch-name"><b>${esc(epfName(a))}${a.active ? '<span class="epf-tag">Active</span>' : ''}</b><small>${esc(status)}</small>${split ? `<small>${esc(split)}</small>` : ''}${a.passbook && passbookLine(a.passbook) ? `<small>${esc(passbookLine(a.passbook))}</small>` : ''}</span><span class="watch-amount"><b class="figure">${esc(moneyRound(a.totalPaise))}</b><small class="${a.changePaise ? tone(a.changePaise) : ''}"${a.changePaise ? ` title="Since your check on ${esc(shortDate(a.changeSince))}"` : ''}>${esc(change)}</small></span><button class="watch-hide" data-epf-remove="${esc(a.key)}" title="Forget this PF account" aria-label="Forget ${esc(epfName(a))}">✕</button></div>`;
+  }).join('');
+  rise($('#epfAccounts'), animateNext);
+
+  const days = Math.floor((Date.now() - Date.parse(e.checkedAt)) / 864e5);
+  $('#epfNote').textContent = days > STALE_EPF_DAYS
+    ? `Last checked ${days} days ago. EPF can't update by itself because the EPFO bot needs an OTP. After your next salary, forward the passbook to Kosh's WhatsApp bot again.`
+    : "EPF updates when you forward the EPFO passbook (or its balance message) to Kosh's WhatsApp bot. Once a month, after your salary, is enough.";
+}
+
+function clearEpf() {
+  countTo($('#epfValue'), null);
+  ['#epfTrend', '#epfStats', '#epfSplit', '#epfLegend', '#epfAccounts', '#epfNote'].forEach((s) => { $(s).innerHTML = ''; });
+  $('#epf').classList.add('is-loading');
+}
+
+async function postDashboard(body) {
+  const response = await fetch('/api/dashboard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const result = await response.json().catch(() => ({}));
+  if (response.status === 401) { showLogin(); return null; }
+  if (!response.ok) throw new Error(result.error || 'Something went wrong. Try again.');
+  return result;
+}
+
+$('#epfForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = $('#epfSubmit');
+  button.disabled = true;
+  button.textContent = 'Reading…';
+  $('#epfError').textContent = '';
+  try {
+    const result = await postDashboard({ action: 'epf', text: $('#epfText').value });
+    $('#epfDialog').close();
+    if (!result) return;
+    $('#epfText').value = '';
+    toast(result.message);
+    await load({ quiet: true });
+  } catch (err) {
+    $('#epfError').textContent = err.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Save';
+  }
+});
+
+$('#epf').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-epf-remove]');
+  if (!button) return;
+  const account = lastData?.epf?.accounts.find((a) => a.key === button.dataset.epfRemove);
+  if (!window.confirm(`Forget ${account ? epfName(account) : 'this PF account'}, its passbook and past checks? Forwarding them again brings it back.`)) return;
+  try {
+    if (!(await postDashboard({ action: 'epf-remove', key: button.dataset.epfRemove }))) return;
+    toast('PF account removed');
+    await load({ quiet: true });
+  } catch (err) {
+    toast(err.message);
+  }
+});
+
 // --- SMS vs bank statements --------------------------------------------------------------------
 
 const sign = (kind) => (kind === 'credit' ? '+' : '−');
@@ -968,6 +1084,7 @@ function render(data) {
   renderAccounts(data);
   renderActivity(data);
   renderWatch(data);
+  renderEpf(data);
   renderStatements(data);
   $('#appView').classList.remove('is-loading');
   animateNext = false;
@@ -1032,6 +1149,7 @@ document.querySelectorAll('[data-action="logout"]').forEach((button) => button.a
   ['#heroSpent', '#heroReceived', '#balanceValue', '#todayValue', '#biggestValue'].forEach((s) => countTo($(s), null));
   ['#heroCount', '#heroTrend', '#heroNote', '#monthReadout', '#dailyReadout'].forEach((s) => { $(s).textContent = ''; });
   clearPortfolio();
+  clearEpf();
   animateNext = true;
   animatePortfolio = true;
   $('#appView').classList.add('is-loading');

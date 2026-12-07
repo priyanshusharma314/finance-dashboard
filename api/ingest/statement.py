@@ -1,5 +1,9 @@
-"""POST /api/ingest/statement: read a monthly ICICI or HDFC savings-account statement PDF, or the
-monthly CDSL Consolidated Account Statement (CAS).
+"""POST /api/ingest/statement: read a monthly ICICI or HDFC savings-account statement PDF, the
+monthly CDSL Consolidated Account Statement (CAS), or an EPFO member passbook.
+
+/api/ingest/statement?whatsapp=1 is also the Kosh WhatsApp bot's webhook (Meta's WhatsApp Cloud
+API): a PDF or EPFO balance message forwarded to the bot is read and saved, and the bot replies
+with what it saved. See "WhatsApp bot" below.
 
 Called by the Gmail Apps Script (scripts/gmail-cdsl-sync.gs) with the same X-Ingest-Token as the
 SMS Shortcut. Body: JSON {"pdf": "<base64 PDF>"}.
@@ -28,6 +32,7 @@ import io
 import json
 import os
 import re
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -457,6 +462,177 @@ def parse_cas(pages):
             "accounts": accounts, "valuePaise": sum(a["valuePaise"] for a in accounts), "warnings": warnings}
 
 
+# ---------------------------------------------------------------------------------------------
+# EPFO member passbook (one per Member ID, i.e. per employer). Password: date of birth DDMMYYYY
+# (STATEMENT_PASSWORD_EPF). Layout: a header (establishment, member ID, DOB, UAN), the balance
+# now (employee / employer / pension), then per financial year one row per credit or debit
+# (wage month, date, CR/DR, particulars, EPF and EPS wages, employee / employer / pension amounts)
+# and the year's totals: contributions, transfers in, withdrawals, interest, closing balance.
+# Kept: the employer's name, the last 4 digits of the member ID, the amounts and dates. Not kept:
+# the full member ID, name, date of birth, UAN or wages.
+
+EPF_LATEST = "dhan:epf"
+EPF_HISTORY = "dhan:epf:history"
+EPF_PASSBOOK = "dhan:epf:passbook"
+FULL_MEMBER_ID = re.compile(r"^[A-Z]{5}\d{10,17}$")
+WAGE_MONTH = re.compile(r"^([A-Z][a-z]{2})-(\d{4})$")
+WHOLE = re.compile(r"^-?[\d,]+(?:\.\d{1,2})?$")
+FY_HEADER = re.compile(r"Financial Year\s*-\s*(\d{4})\s*-\s*(\d{4})", re.I)
+SUMMARY = [("contributions", re.compile(r"^Total Contributions", re.I)), ("transfersIn", re.compile(r"^Total Transfer", re.I)),
+           ("withdrawals", re.compile(r"^Total Withdrawals", re.I)), ("interest", re.compile(r"^Interest credited", re.I)),
+           ("closing", re.compile(r"^Closing Balance", re.I))]
+SHORT_MONTHS = {m: i + 1 for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"])}
+
+
+def utc_iso(moment):
+    """Like JavaScript's toISOString(), so stored times compare as strings."""
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
+
+
+def epf_key(member_id):
+    """The same key lib/epf.js makes from the WhatsApp bot's masked ID ('ABCDE0XXXXXXXXX00012345'):
+    the 5-letter office code and the last 5 digits."""
+    import hashlib
+    member_id = member_id.upper()
+    return "pf:" + hashlib.sha256(f"{member_id[:5]}|{member_id[-5:]}".encode()).hexdigest()[:16]
+
+
+def is_epf_passbook(pages):
+    text = " ".join(l["text"] for lines in pages[:1] for l in lines).upper()
+    return "MEMBER PASSBOOK" in text and "PROVIDENT FUND" in text
+
+
+def printed_rows(pages):
+    """Each page's lines grouped into printed rows (same baseline, give or take), left to right."""
+    for lines in pages:
+        rows = []
+        for line in sorted(lines, key=lambda l: (l["top"], l["x0"])):
+            if rows and abs(rows[-1][0]["top"] - line["top"]) <= 2.5:
+                rows[-1].append(line)
+            else:
+                rows.append([line])
+        for row in rows:
+            yield sorted(row, key=lambda l: l["x0"])
+
+
+def three_amounts(row):
+    """Employee, employer and pension: the last three numbers on a row (wages come before them)."""
+    numbers = [to_paise(l["text"]) for l in row if l["x0"] > 300 and WHOLE.match(l["text"])]
+    if len(numbers) < 3 or None in numbers[-3:]:
+        return None
+    employee, employer, pension = numbers[-3:]
+    return {"employeePaise": employee, "employerPaise": employer, "pensionPaise": pension}
+
+
+def entry_kind(type_, particulars):
+    text = particulars.lower()
+    if re.match(r"int\b", text) or "interest" in text:
+        return "interest"
+    if "transfer" in text or "trf" in text:
+        return "transfer"
+    if type_ == "DR" or "claim" in text or "withdraw" in text:
+        return "withdrawal"
+    return "contribution" if "cont" in text else "other"
+
+
+def parse_epf(pages):
+    member = employer = printed = balance = fy = None
+    years, entries, warnings = {}, [], []
+    establishment_x = balance_label = None
+    for row in printed_rows(pages):
+        texts = [l["text"] for l in row]
+        joined = " ".join(texts)
+        if member is None:
+            member = next((t for t in texts if FULL_MEMBER_ID.match(t)), None)
+        if printed is None:
+            m = re.search(r"Printed On:\s*(\d{2})-(\d{2})-(\d{4})\s+(\d{2}):(\d{2}):(\d{2})", joined)
+            if m:
+                dd, mm, yyyy, h, mi, s = (int(v) for v in m.groups())
+                printed = datetime(yyyy, mm, dd, h, mi, s).isoformat() + "+05:30"
+        if "ESTABLISHMENT ID/NAME" in joined.upper():
+            establishment_x = row[0]["x0"]
+            continue
+        if establishment_x is not None and employer is None:
+            names = [l["text"] for l in row if abs(l["x0"] - establishment_x) < 15 and re.search(r"[A-Za-z]{3}", l["text"]) and not FULL_MEMBER_ID.match(l["text"])]
+            if names:
+                employer = (tidy(names[0]) or names[0])[:80]
+        if "EMPLOYEE BALANCE" in joined.upper():
+            balance_label = True
+            continue
+        if balance_label is True and fy is None:
+            numbers = [to_paise(t) for t in texts if WHOLE.match(t)]
+            if len(numbers) >= 3:
+                balance = {"employeePaise": numbers[0], "employerPaise": numbers[1], "pensionPaise": numbers[2]}
+                balance_label = False
+        m = FY_HEADER.search(joined)
+        if m:
+            fy = f"{m.group(1)}-{m.group(2)[2:]}"
+            years.setdefault(fy, {"fy": fy})
+            continue
+        if fy is None:
+            continue
+        wage = WAGE_MONTH.match(texts[0]) if row[0]["x0"] < 80 else None
+        if wage and wage.group(1).lower() in SHORT_MONTHS:
+            amounts = three_amounts(row)
+            date = next((to_iso(t) for t in texts[1:] if to_iso(t)), None)
+            type_ = next((t for t in texts if t in ("CR", "DR")), "CR")
+            particulars = " ".join(t for t in texts[1:] if not WHOLE.match(t) and not to_iso(t) and t not in ("CR", "DR"))
+            if amounts is None:
+                warnings.append(f"A {wage.group(0)} row had no amounts.")
+                continue
+            entries.append({"fy": fy, "month": f"{wage.group(2)}-{SHORT_MONTHS[wage.group(1).lower()]:02d}", "date": date,
+                            "type": type_, "kind": entry_kind(type_, particulars), **amounts})
+            continue
+        for field, pattern in SUMMARY:
+            if pattern.match(joined):
+                amounts = three_amounts(row)
+                if amounts:
+                    years[fy][field] = amounts
+                    if field == "closing":
+                        on = re.search(r"(\d{2})/(\d{2})/(\d{4})", joined)
+                        years[fy]["closingOn"] = to_iso(on.group(0).replace("/", "-")) if on else None
+                break
+    if member is None or (balance is None and not any("closing" in y for y in years.values())):
+        raise Unsupported()
+    if balance is None:
+        balance = {k: v for k, v in years[max(y for y in years if "closing" in years[y])]["closing"].items()}
+    for y in years.values():  # the rows should add up to the year's printed total
+        rows = [e for e in entries if e["fy"] == y["fy"] and e["kind"] == "contribution"]
+        if "contributions" in y and rows and sum(e["employeePaise"] for e in rows) != y["contributions"]["employeePaise"]:
+            warnings.append(f"FY {y['fy']}: monthly rows don't add up to the year's total.")
+    contributions = [e["date"] for e in entries if e["kind"] == "contribution" and e["date"]]
+    return {
+        "key": epf_key(member), "label": member[-4:], "employer": employer, "printedAt": printed,
+        "balance": balance, "lastContribution": max(contributions) if contributions else None,
+        "years": sorted(years.values(), key=lambda y: y["fy"]), "entries": entries, "warnings": warnings,
+    }
+
+
+def save_epf(passbook, store, now_iso):
+    """Saves the passbook (merged with earlier ones by financial year) and its balance as the
+    account's latest check, in the same shape lib/epf.js keeps the WhatsApp bot's replies."""
+    key = passbook["key"]
+    old = store(["HGET", EPF_PASSBOOK, key]).get("result")
+    old = json.loads(old) if old else {"years": [], "entries": []}
+    fys = {y["fy"] for y in passbook["years"]}
+    merged = {
+        **{k: passbook[k] for k in ("key", "label", "employer", "printedAt", "lastContribution")},
+        "years": sorted([y for y in old["years"] if y["fy"] not in fys] + passbook["years"], key=lambda y: y["fy"]),
+        "entries": [e for e in old["entries"] if e["fy"] not in fys] + passbook["entries"],
+        "importedAt": now_iso,
+    }
+    store(["HSET", EPF_PASSBOOK, key, json.dumps(merged)])
+    b = passbook["balance"]
+    checked_at = utc_iso(datetime.fromisoformat(passbook["printedAt"])) if passbook["printedAt"] else now_iso
+    record = {"key": key, "label": passbook["label"], "totalPaise": b["employeePaise"] + b["employerPaise"], **b,
+              "lastContribution": passbook["lastContribution"], "checkedAt": checked_at, "source": "passbook"}
+    added = store(["HSETNX", EPF_HISTORY, f"{key}|{record['lastContribution'] or ''}|{record['totalPaise']}", json.dumps(record)]).get("result") == 1
+    current = store(["HGET", EPF_LATEST, key]).get("result")
+    if not current or json.loads(current)["checkedAt"] <= checked_at:
+        store(["HSET", EPF_LATEST, key, json.dumps(record)])
+    return record, added
+
+
 def is_cas(pages):
     text = " ".join(l["text"] for lines in pages[:2] for l in lines).upper()
     return "CONSOLIDATED ACCOUNT STATEMENT" in text and "CENTRAL DEPOSITORY SERVICES" in text
@@ -468,9 +644,12 @@ def parse_pdf(pdf_bytes, passwords):
 
 
 def parse_document(pdf_bytes, passwords):
-    """('statements', [bank statement]) or ('cas', CDSL CAS holdings)."""
+    """('statements', [bank statement]), ('cas', CDSL CAS holdings) or ('epf', EPFO passbook)."""
+    pages = read_lines(pdf_bytes, passwords)
+    if is_epf_passbook(pages):
+        return "epf", parse_epf(pages)
     try:
-        return "statements", parse_bank(read_lines(pdf_bytes, passwords))
+        return "statements", parse_bank(pages)
     except Unsupported:
         pages = read_lines(pdf_bytes, passwords, figures=True)
         if is_cas(pages):
@@ -518,8 +697,86 @@ def token_ok(header):
     return bool(header) and bool(expected) and hmac.compare_digest(header.encode(), expected.encode())
 
 
+def locked_error(passwords):
+    # Say how many passwords this deployment has (never which), so a missing redeploy or a
+    # variable saved only for Preview is told apart from a wrong password.
+    if not passwords:
+        return "This deployment has no STATEMENT_PASSWORD_* variable. Add it in Vercel for Production, then redeploy.", 0
+    count = sum(1 for k, v in os.environ.items() if k.startswith("STATEMENT_PASSWORD") and v)
+    return (f"Tried {count} STATEMENT_PASSWORD_* value(s); none opens this PDF. An EPF passbook opens with your date of birth "
+            "as DDMMYYYY (STATEMENT_PASSWORD_EPF); a CDSL CAS with your PAN in capitals."), count
+
+
+def read_and_save(pdf_bytes, store):
+    """Reads any supported PDF and saves it. (status, payload, reply for WhatsApp)."""
+    if not pdf_bytes.startswith(b"%PDF"):
+        return 400, {"error": "Not a PDF."}, "That file isn't a PDF."
+    passwords = passwords_from_env()
+    try:
+        kind, parsed = parse_document(pdf_bytes, passwords)
+    except Locked:
+        error, count = locked_error(passwords)
+        return 423, {"passwordsTried": count, "error": error}, "Couldn't open that PDF. " + error
+    except Unsupported:
+        error = "Not an EPF passbook, an ICICI or HDFC savings account statement or a CDSL CAS."
+        return 422, {"error": error}, error
+    except Exception:
+        return 422, {"error": "Couldn't read this PDF."}, "Couldn't read that PDF."
+
+    imported_at = utc_iso(datetime.now(timezone.utc))
+    if kind == "epf":
+        try:
+            record, added = save_epf(parsed, store, imported_at)
+        except Exception:
+            return 500, {"error": "Couldn't save the passbook."}, "Couldn't save the passbook. Try again in a bit."
+        name = parsed["employer"] or "PF account"
+        months = sum(1 for e in parsed["entries"] if e["kind"] == "contribution")
+        reply = (f"Saved your EPF passbook for {name} (••{parsed['label']}): balance {rupees(record['totalPaise'])}"
+                 f" (you {rupees(record['employeePaise'])}, employer {rupees(record['employerPaise'])}), {months} monthly"
+                 f" contribution{'' if months == 1 else 's'}{', latest ' + month_name(parsed['lastContribution']) if parsed['lastContribution'] else ''}.")
+        if parsed["warnings"]:
+            reply += " Note: " + " ".join(parsed["warnings"])
+        return 201, {"ok": True, "epf": {"label": parsed["label"], "added": added, "years": [y["fy"] for y in parsed["years"]],
+                                          "entries": len(parsed["entries"]), "warnings": parsed["warnings"]}}, reply
+    if kind == "cas":
+        try:
+            store(["HSET", CAS_KEY, parsed["asOf"], json.dumps({**parsed, "importedAt": imported_at})])
+        except Exception:
+            return 500, {"error": "Couldn't save the CAS."}, "Couldn't save the CAS. Try again in a bit."
+        return 201, {"ok": True, "cas": {
+            "asOf": parsed["asOf"], "valuePaise": parsed["valuePaise"], "warnings": parsed["warnings"],
+            "accounts": [{"depository": a["depository"], "dp": a["dp"], "holdings": len(a["holdings"])} for a in parsed["accounts"]]}}, \
+            f"Saved your CDSL CAS as on {parsed['asOf']}."
+
+    statements = parsed
+    try:
+        for s in statements:
+            field = f"{s['bank']}:{s['accountHint']}:{s['periodFrom']}"
+            store(["HSET", STATEMENTS_KEY, field, json.dumps({**s, "importedAt": imported_at})])
+    except Exception:
+        return 500, {"error": "Couldn't save the statement."}, "Couldn't save the statement. Try again in a bit."
+    return 201, {"ok": True, "statements": [
+        {k: s[k] for k in ("bank", "accountHint", "periodFrom", "periodTo", "warnings")} | {"rows": len(s["rows"])} for s in statements]}, \
+        "Saved " + ", ".join(f"{s['bank']} ••{s['accountHint']} {s['periodFrom']} to {s['periodTo']}" for s in statements) + "."
+
+
+def rupees(paise):
+    """₹1,23,456 (Indian grouping, whole rupees)."""
+    whole = str(round(paise / 100))
+    head, tail = whole[:-3], whole[-3:]
+    groups = []
+    while len(head) > 2:
+        groups.insert(0, head[-2:])
+        head = head[:-2]
+    return "₹" + ",".join(([head] if head else []) + groups + [tail])
+
+
+def month_name(ymd):
+    return datetime.fromisoformat(ymd).strftime("%b %Y")
+
+
 def handle(method, headers, body, store=None):
-    """Pure request handler, returns (status, payload)."""
+    """POST from the Gmail script / Shortcut with X-Ingest-Token. Returns (status, payload)."""
     if method != "POST":
         return 405, {"error": "Method not allowed"}
     if not token_ok(headers.get("x-ingest-token")):
@@ -530,65 +787,159 @@ def handle(method, headers, body, store=None):
         pdf_bytes = base64.b64decode(str(json.loads(body or b"{}").get("pdf", "")), validate=True)
     except (ValueError, binascii.Error, AttributeError):
         return 400, {"error": "Send the PDF as base64 in \"pdf\"."}
-    if not pdf_bytes.startswith(b"%PDF"):
-        return 400, {"error": "Not a PDF."}
+    status, payload, _ = read_and_save(pdf_bytes, store or redis)
+    return status, payload
 
-    passwords = passwords_from_env()
+
+# ---------------------------------------------------------------------------------------------
+# WhatsApp bot (Meta's WhatsApp Cloud API). Forward the EPFO passbook PDF to the bot's number, or
+# a bank statement / CDSL CAS PDF, or the EPFO bot's "Your EPF Balance" message; it replies with
+# what it saved. Webhook URL: https://YOUR-DOMAIN/api/ingest/statement?whatsapp=1
+# Vercel env: WHATSAPP_TOKEN (permanent system-user token), WHATSAPP_APP_SECRET (signs every
+# webhook), WHATSAPP_PHONE_NUMBER_ID (the bot's number), WHATSAPP_VERIFY_TOKEN (any random value,
+# typed again in Meta's webhook settings), WHATSAPP_ALLOWED_FROM (your WhatsApp number with
+# country code, digits only; comma-separate several). Messages from anyone else are ignored.
+
+GRAPH = "https://graph.facebook.com/" + (os.environ.get("WHATSAPP_API_VERSION") or "v23.0")
+MAX_MEDIA_BYTES = 10_000_000
+HELP = ("Forward me your EPFO passbook PDF (EPFO bot → Download Passbook) or its “Your EPF Balance” message, "
+        "and I'll update Kosh. ICICI/HDFC statement PDFs and CDSL CAS PDFs work too.")
+
+
+def http_request(url, data=None, headers=None, method=None, limit=MAX_MEDIA_BYTES):
+    request = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+    with urllib.request.urlopen(request, timeout=20) as response:
+        body = response.read(limit + 1)
+        if len(body) > limit:
+            raise ValueError("Too large.")
+        return response.status, body
+
+
+def graph(path, body=None, http=http_request):
+    headers = {"Authorization": "Bearer " + os.environ.get("WHATSAPP_TOKEN", "")}
+    data = None
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(body).encode()
+    return json.loads(http(f"{GRAPH}/{path}", data=data, headers=headers, method="POST" if body is not None else "GET")[1])
+
+
+def download_media(media_id, http=http_request):
+    info = graph(media_id, http=http)
+    if int(info.get("file_size") or 0) > MAX_MEDIA_BYTES:
+        raise ValueError("Too large.")
+    return http(info["url"], headers={"Authorization": "Bearer " + os.environ.get("WHATSAPP_TOKEN", "")})[1]
+
+
+def send_text(to, text, http=http_request):
+    graph(f"{os.environ.get('WHATSAPP_PHONE_NUMBER_ID', '')}/messages",
+          {"messaging_product": "whatsapp", "to": to, "type": "text", "text": {"body": text[:4000]}}, http=http)
+
+
+def allowed_senders():
+    return {re.sub(r"\D", "", n) for n in (os.environ.get("WHATSAPP_ALLOWED_FROM") or "").split(",") if re.sub(r"\D", "", n)}
+
+
+def signature_ok(header, body):
+    secret = os.environ.get("WHATSAPP_APP_SECRET") or ""
+    if not secret or not header or not header.startswith("sha256="):
+        return False
+    expected = hmac.new(secret.encode(), body, "sha256").hexdigest()
+    return hmac.compare_digest(header[7:], expected)
+
+
+def epf_text_reply(text, host, http=http_request):
+    """The EPFO bot's balance message goes to the SMS endpoint, where lib/epf.js reads it."""
     try:
-        kind, parsed = parse_document(pdf_bytes, passwords)
-    except Locked:
-        # Say how many passwords this deployment has (never which), so a missing redeploy or a
-        # variable saved only for Preview is told apart from a wrong password.
-        if not passwords:
-            return 423, {"passwordsTried": 0, "error": "This deployment has no STATEMENT_PASSWORD_* variable. Add it in Vercel for Production, then redeploy."}
-        count = sum(1 for k, v in os.environ.items() if k.startswith("STATEMENT_PASSWORD") and v)
-        return 423, {"passwordsTried": count, "error": f"Tried {count} STATEMENT_PASSWORD_* value(s); none opens this PDF. Check the password format the email gives (a CDSL CAS opens with your PAN in capitals)."}
-    except Unsupported:
-        return 422, {"error": "Not an ICICI or HDFC savings account statement or a CDSL CAS."}
-    except Exception:
-        return 422, {"error": "Couldn't read this PDF."}
+        status, body = http(f"https://{host}/api/ingest/sms", data=json.dumps({"epf_text": text}).encode(),
+                            headers={"Content-Type": "application/json", "X-Ingest-Token": os.environ.get("INGEST_TOKEN", "")}, method="POST")
+        result = json.loads(body)
+    except urllib.error.HTTPError as error:
+        result = json.loads(error.read() or b"{}")
+    return result.get("message") or result.get("error") or "Couldn't save that."
 
-    imported_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-    if kind == "cas":
+
+def whatsapp_message(message, host, store, http=http_request):
+    """Handles one incoming message. Returns the reply text, or None to stay silent."""
+    if re.sub(r"\D", "", str(message.get("from", ""))) not in allowed_senders():
+        return None
+    # Meta can deliver the same message more than once.
+    if store(["SET", f"dhan:wa:seen:{message.get('id')}", "1", "NX", "EX", "604800"]).get("result") != "OK":
+        return None
+    kind = message.get("type")
+    if kind == "document":
+        document = message.get("document") or {}
+        if "pdf" not in str(document.get("mime_type", "")).lower():
+            return "Send it as a PDF."
         try:
-            (store or redis)(["HSET", CAS_KEY, parsed["asOf"], json.dumps({**parsed, "importedAt": imported_at})])
+            pdf_bytes = download_media(document["id"], http=http)
         except Exception:
-            return 500, {"error": "Couldn't save the CAS."}
-        return 201, {"ok": True, "cas": {
-            "asOf": parsed["asOf"], "valuePaise": parsed["valuePaise"], "warnings": parsed["warnings"],
-            "accounts": [{"depository": a["depository"], "dp": a["dp"], "holdings": len(a["holdings"])} for a in parsed["accounts"]]}}
+            return "Couldn't download that file from WhatsApp. Forward it again in a minute."
+        return read_and_save(pdf_bytes, store)[2]
+    if kind == "text":
+        text = str((message.get("text") or {}).get("body", ""))
+        if re.search(r"total\s+pf\s+balance", text, re.I):
+            return epf_text_reply(text, host, http=http)
+        return HELP
+    return HELP
 
-    statements = parsed
+
+def whatsapp(method, query, headers, body, store=None, http=http_request):
+    """Meta's webhook. GET: the one-time subscription check. POST: messages. Returns (status, payload)."""
+    store = store or redis
+    if method == "GET":
+        token = os.environ.get("WHATSAPP_VERIFY_TOKEN") or ""
+        given = (query.get("hub.verify_token") or [""])[0]
+        if query.get("hub.mode", [""])[0] == "subscribe" and token and hmac.compare_digest(given.encode(), token.encode()):
+            return 200, (query.get("hub.challenge") or [""])[0]
+        return 403, {"error": "Verification failed."}
+    if method != "POST":
+        return 405, {"error": "Method not allowed"}
+    if not signature_ok(headers.get("x-hub-signature-256"), body):
+        return 401, {"error": "Bad signature."}
     try:
-        for s in statements:
-            field = f"{s['bank']}:{s['accountHint']}:{s['periodFrom']}"
-            (store or redis)(["HSET", STATEMENTS_KEY, field, json.dumps({**s, "importedAt": imported_at})])
-    except Exception:
-        return 500, {"error": "Couldn't save the statement."}
-    return 201, {"ok": True, "statements": [
-        {k: s[k] for k in ("bank", "accountHint", "periodFrom", "periodTo", "warnings")} | {"rows": len(s["rows"])} for s in statements]}
+        data = json.loads(body or b"{}")
+    except ValueError:
+        return 400, {"error": "Invalid JSON."}
+    for entry in data.get("entry") or []:
+        for change in entry.get("changes") or []:
+            for message in (change.get("value") or {}).get("messages") or []:
+                try:
+                    reply = whatsapp_message(message, headers.get("host") or "", store, http=http)
+                    if reply:
+                        send_text(message["from"], reply, http=http)
+                except Exception:
+                    pass  # Always answer 200, or Meta keeps retrying; nothing about the message is logged.
+    return 200, {"ok": True}
 
 
 class handler(BaseHTTPRequestHandler):
     def _respond(self, status, payload):
-        data = json.dumps(payload).encode()
+        text = isinstance(payload, str)
+        data = payload.encode() if text else json.dumps(payload).encode()
         self.send_response(status)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", "text/plain" if text else "application/json")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
 
     def _dispatch(self):
+        from urllib.parse import parse_qs, urlsplit
         length = int(self.headers.get("content-length") or 0)
         if length > MAX_BODY_BYTES:
             return self._respond(413, {"error": "PDF too large."})
         body = self.rfile.read(length) if length else b""
-        status, payload = handle(self.command, {"x-ingest-token": self.headers.get("x-ingest-token")}, body)
+        query = parse_qs(urlsplit(self.path).query)
+        if "whatsapp" in query:
+            host = self.headers.get("x-forwarded-host") or self.headers.get("host") or ""
+            status, payload = whatsapp(self.command, query, {"x-hub-signature-256": self.headers.get("x-hub-signature-256"), "host": host}, body)
+        else:
+            status, payload = handle(self.command, {"x-ingest-token": self.headers.get("x-ingest-token")}, body)
         self._respond(status, payload)
 
     do_POST = _dispatch
     do_GET = _dispatch
 
     def log_message(self, *args):
-        pass  # Never log request details: the body is a bank statement.
+        pass  # Never log request details: the body is a bank statement or your EPF passbook.

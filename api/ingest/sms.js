@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { parseBankAlert } from '../../lib/sms-parser.js';
 import { readWithAi } from '../../lib/sms-ai.js';
 import { parseCardAlert, parseCardStatement } from '../../lib/card-alerts.js';
+import { epfReply, ingestEpf, looksLikeEpf } from '../../lib/epf.js';
 import { redis } from '../../lib/redis.js';
 
 function constantTimeEqual(left, right) {
@@ -27,12 +28,20 @@ async function fillLimits(transaction) {
 //   { sms_text }                    an SMS forwarded by the iPhone Shortcut
 //   { email_text, received_at }     a credit card spend alert email (SBI Card, Axis, ICICI) or SBI Card's monthly
 //                                   statement email (amounts due only; kept in dhan:card:statements)
+//   { epf_text }                    the EPFO WhatsApp bot's "Your EPF Balance" reply (one or several, or a
+//                                   pasted chat), forwarded to the Kosh WhatsApp bot (api/ingest/statement.py, lib/epf.js)
+// The same reply sent as { sms_text } is read as your EPF balance too, not as a bank transaction.
 // The newest 3000 transactions are kept.
 export default async function handler(request, response) {
   if (request.method !== 'POST') return response.status(405).json({ error: 'Method not allowed' });
   if (!constantTimeEqual(request.headers['x-ingest-token'], process.env.INGEST_TOKEN)) return response.status(401).json({ error: 'Unauthorised' });
 
   try {
+    if (request.body?.epf_text !== undefined) {
+      const text = String(request.body.epf_text);
+      if (text.length < 20 || text.length > 100000) throw new Error('Invalid message size.');
+      return epfReply(response, await ingestEpf(text, { source: 'whatsapp' }));
+    }
     const email = request.body?.email_text;
     let transaction;
     if (email !== undefined) {
@@ -48,6 +57,10 @@ export default async function handler(request, response) {
     } else {
       const rawMessage = String(request.body?.sms_text ?? '');
       if (rawMessage.length < 20 || rawMessage.length > 1000) throw new Error('Invalid message size.');
+      if (looksLikeEpf(rawMessage)) {
+        const epf = await ingestEpf(rawMessage, { source: 'sms' });
+        if (epf.found) return epfReply(response, epf);
+      }
       try {
         transaction = parseBankAlert(rawMessage);
       } catch (error) {

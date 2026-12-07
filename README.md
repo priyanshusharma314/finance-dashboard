@@ -139,6 +139,37 @@ In the side column (`lib/alerts.js`, part of `GET /api/dashboard`), worked out f
 - The daily email lists alerts from the last 24 hours under "Worth a look".
 - ✕ hides an alert, or marks a repeating charge as not a subscription (`POST /api/dashboard {action:"hide", id}`; kept in `dhan:watch:hidden`). "Show again" brings everything back.
 
+### EPF (provident fund) and the Kosh WhatsApp bot
+
+EPFO's WhatsApp bot is the only place your EPF data comes from, and it asks for an OTP every time, so asking it stays manual. Everything after that is automatic: **forward the passbook PDF it sends you to Kosh's own WhatsApp bot**, and Kosh reads it and replies with what it saved.
+
+1. In WhatsApp, open the EPFO chat, check your balance (OTP), pick a Member ID and tap **Download Passbook**.
+2. Forward the PDF to the Kosh bot. With several Member IDs (one per employer), do each.
+
+The passbook gives Kosh the balance (your share, your employer's share, pension), every monthly contribution, and each financial year's totals, interest and withdrawals. Kosh saves those amounts and dates, the employer's name and the last 4 digits of the Member ID (`dhan:epf`, `dhan:epf:history`, `dhan:epf:passbook`). Your full Member ID, name, date of birth, UAN and wages aren't kept. The PDF is read in memory and discarded.
+
+The bot also takes a forwarded **"Your EPF Balance"** message (balance only), and the same **bank statement and CDSL CAS PDFs** the Gmail script sends. Without the bot, copy the "Your EPF Balance" message and paste it under **Update EPF** on the dashboard.
+
+The dashboard shows your total across PF accounts, the split, how much it moved since your previous check, and per account the employer, the latest contribution (Active if within 45 days of the check) and the last year's interest. ✕ forgets an account.
+
+**Setting up the bot (once, about 20 minutes).** It uses Meta's official WhatsApp Cloud API with Meta's free test number as the bot. Messages you send it are free.
+
+1. **Meta app:** at developers.facebook.com, choose **My Apps → Create App**, pick the WhatsApp use case ("Connect with customers through WhatsApp"), and create or choose a business portfolio.
+2. **Test number:** in the app, open **WhatsApp → API Setup**. Meta gives you a test "From" number; copy its **Phone number ID**. Under **To**, add your own WhatsApp number and confirm it with the code Meta sends.
+3. **Permanent token:** in business.facebook.com, go to **Settings → Users → System users → Add** (Admin). Then **Assign assets**: your app (full control) and your WhatsApp account (full control). Then **Generate new token** for the app, with expiry **Never** and permissions `whatsapp_business_messaging` and `whatsapp_business_management`. Copy the token.
+4. **App secret:** in the app, open **App settings → Basic → App secret** and copy it.
+5. **Vercel → Settings → Environment Variables** (Production), then redeploy:
+   - `WHATSAPP_TOKEN`: the permanent token
+   - `WHATSAPP_APP_SECRET`: the app secret. Every webhook is signed with it, and unsigned calls are refused.
+   - `WHATSAPP_PHONE_NUMBER_ID`: the test number's Phone number ID
+   - `WHATSAPP_VERIFY_TOKEN`: any long random value you make up, entered again in the next step
+   - `WHATSAPP_ALLOWED_FROM`: your WhatsApp number with country code, digits only (e.g. `9198xxxxxxxx`). Messages from any other number are ignored.
+   - `STATEMENT_PASSWORD_EPF`: your date of birth as DDMMYYYY, which opens the passbook PDF
+6. **Webhook:** in the app, open **WhatsApp → Configuration → Webhook → Edit**. Callback URL: `https://YOUR-DOMAIN/api/ingest/statement?whatsapp=1`. Verify token: your `WHATSAPP_VERIFY_TOKEN`. Click **Verify and save**, then under **Webhook fields** subscribe to **messages**.
+7. From your phone, send "hi" to the test number and save the contact as "Kosh". It answers with what it accepts. Now forward a passbook.
+
+If the bot doesn't answer: check that all six variables are set for Production and that you redeployed after adding them, that your number is listed under **To** in API Setup, and that **messages** is subscribed. Meta needs a 200 reply, so the bot reports problems (such as a wrong PDF password) as a WhatsApp reply rather than an error.
+
 ### Bank statements (ICICI, HDFC): checking the SMS
 
 SMS alerts are the daily source, but some transactions never send one and some SMS are misread. The monthly e-statements fix that. The same Gmail script finds the ICICI "ICICI Bank Statement from …" and HDFC "HDFC Bank Combined Email Statement …" emails and sends their PDF attachments to `POST /api/ingest/statement` (Python, pdfminer). The PDFs travel still locked; the server opens them with passwords kept only in Vercel, reads each savings account's rows and discards the PDF. It stores, per account and month (`dhan:statements`): the last 4 digits, the period, opening and closing balance, and each row's date, debit/credit, amount, running balance and the payee's name. No account numbers, UPI IDs, references or addresses.

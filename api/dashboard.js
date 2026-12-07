@@ -2,6 +2,7 @@ import { ALERT_ID, hide, unhideAll } from '../lib/alerts.js';
 import { ask } from '../lib/ask.js';
 import { isAuthenticated } from '../lib/auth.js';
 import { CATEGORY_IDS, setOverride } from '../lib/categories.js';
+import { EPF_KEY, epfReply, ingestEpf, removeEpf } from '../lib/epf.js';
 import { guessPendingCategories, loadSummary } from '../lib/statements.js';
 
 // GET   everything the dashboard shows
@@ -12,6 +13,8 @@ import { guessPendingCategories, loadSummary } from '../lib/statements.js';
 //                               only the question is sent to Gemini, the lookup runs here.
 //       { action: "hide", id }  hide an alert, or mark a repeating charge as not a subscription
 //       { action: "unhide" }    show everything hidden again
+//       { action: "epf", text } save EPF balances pasted from the EPFO WhatsApp bot (lib/epf.js)
+//       { action: "epf-remove", key }  forget one PF account
 
 async function post(request, response) {
   if (!String(request.headers['content-type'] ?? '').includes('application/json')) return response.status(415).json({ error: 'Send JSON.' });
@@ -25,6 +28,16 @@ async function post(request, response) {
   }
   if (body.action === 'unhide') {
     await unhideAll();
+    return response.status(200).json({ ok: true });
+  }
+  if (body.action === 'epf') {
+    const text = String(body.text ?? '');
+    if (text.trim().length < 20 || text.length > 100000) return response.status(400).json({ error: "Paste the EPFO bot's “Your EPF Balance” reply." });
+    return epfReply(response, await ingestEpf(text, { source: 'paste' }));
+  }
+  if (body.action === 'epf-remove') {
+    if (!EPF_KEY.test(String(body.key ?? ''))) return response.status(400).json({ error: 'Say which PF account.' });
+    await removeEpf(body.key);
     return response.status(200).json({ ok: true });
   }
   if (body.action === 'ask') {
