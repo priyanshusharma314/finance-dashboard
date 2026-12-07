@@ -858,6 +858,7 @@ function renderTax(d) {
   if (u.equity.longPaise > 0) lines.push(u.equity.longPaise <= ex.leftPaise ? `Your unsold long-term equity gains of <b>${esc(moneyRound(u.equity.longPaise))}</b> are within the limit left.` : `Your unsold long-term equity gains of <b>${esc(moneyRound(u.equity.longPaise))}</b> are <b>${esc(moneyRound(u.equity.longPaise - ex.leftPaise))}</b> over the limit left.`);
   $('#taxHeadline').innerHTML = lines.join(' ');
 
+  $('#taxFundsFold summary').textContent = `Gain by fund · ${d.funds.length}`;
   $('#taxFunds').innerHTML = d.funds.map((f) => {
     if (!f.covered) return `<div class="tax-fund muted"><span class="tax-fund-name"><b>${esc(f.name)}</b><small>${esc(taxClassLabel(f))} · purchase history incomplete, not counted</small></span><span></span></div>`;
     const next = f.nextLongFrom ? ` · more turns long-term ${esc(ymdDate(f.nextLongFrom))}` : '';
@@ -1046,19 +1047,19 @@ function renderStatements(data) {
     $('#statementList').innerHTML = empty('No bank statements yet. The Gmail script imports your ICICI and HDFC monthly statements once their PDF passwords are added in Vercel (README → “Bank statements”).');
     return;
   }
-  const seen = new Set();
   const total = (field) => checks.reduce((sum, c) => sum + (c[field] || 0), 0);
-  const chips = [['Statements', String(checks.length), ''], ['Transactions', String(total('transactions')), ''], ['Matched SMS', String(total('matched')), ''], ['Differences', String(total('differences')), total('differences') ? 'warning' : '']]
-    .map(([label, value, cls]) => `<span class="chip"><i>${esc(label)}</i><b class="${cls}">${esc(value)}</b></span>`).join('');
+  // One line says how the check went; each statement opens on a tap.
+  const differing = checks.filter((c) => c.differences);
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const summary = differing.length
+    ? `<p class="stmt-summary warning"><b>${esc(plural(total('differences'), 'difference'))}</b> in ${esc(plural(differing.length, 'statement'))} · ${esc(plural(checks.length, 'statement'))} checked</p>`
+    : `<p class="stmt-summary positive"><b>All ${esc(plural(checks.length, 'statement'))} match your SMS</b> · ${esc(String(total('transactions')))} transactions checked</p>`;
   const groups = new Map();
   for (const c of checks) {
     const key = isoDay(c.periodTo).toLocaleDateString('en-IN', { timeZone: IST, month: 'short', year: 'numeric' });
     groups.set(key, [...(groups.get(key) ?? []), c]);
   }
   const row = (c) => {
-    const account = `${c.bank}:${c.accountHint}`;
-    const latest = !seen.has(account);
-    seen.add(account);
     const onlyHistory = !c.matched && !c.differences;
     const status = c.differences
       ? `<span class="status warning">${c.differences} difference${c.differences === 1 ? '' : 's'}</span>`
@@ -1075,9 +1076,15 @@ function renderStatements(data) {
     if (!parts.length) parts.push(`<p class="muted">${onlyHistory ? `Imported as history: your SMS for this account start ${c.smsSince ? esc(shortDate(isoDay(c.smsSince))) : 'later'}.` : 'Every transaction on the statement has a matching SMS, and nothing extra.'}</p>`);
 
     const period = periodLabel(c).includes('–') ? ` · ${esc(periodLabel(c))}` : '';
-    return `<details class="statement"${latest && c.differences ? ' open' : ''}><summary><span class="bank-icon ${esc(c.bank.toLowerCase())}">${esc(c.bank[0])}</span><span class="statement-title"><b>${esc(accountName(c))}${period}</b><small>${esc(facts.join(' · '))}</small></span>${status}${closing}</summary><div class="statement-body">${parts.join('')}</div></details>`;
+    return `<details class="statement"><summary><span class="bank-icon ${esc(c.bank.toLowerCase())}">${esc(c.bank[0])}</span><span class="statement-title"><b>${esc(accountName(c))}${period}</b><small>${esc(facts.join(' · '))}</small></span>${status}${closing}</summary><div class="statement-body">${parts.join('')}</div></details>`;
   };
-  $('#statementList').innerHTML = `<div class="chips">${chips}</div>${[...groups].map(([month, list]) => `<div class="stmt-group"><h4>${esc(month)}</h4><div class="stmt-list">${list.map(row).join('')}</div></div>`).join('')}`;
+  // The latest month and any month with a difference are shown; the rest fold under one line.
+  const group = ([month, list]) => `<div class="stmt-group"><h4>${esc(month)}</h4><div class="stmt-list">${list.map(row).join('')}</div></div>`;
+  const all = [...groups];
+  const shown = all.filter(([, list], i) => i === 0 || list.some((c) => c.differences));
+  const older = all.filter((g) => !shown.includes(g));
+  const part = (list) => list.map(group).join('');
+  $('#statementList').innerHTML = `${summary}${part(shown)}${older.length ? `<details class="stmt-older"><summary>${esc(plural(older.length, 'older month'))}</summary>${part(older)}</details>` : ''}`;
 }
 
 function render(data) {
@@ -1417,6 +1424,46 @@ $('#cardStack').addEventListener('pointermove', (event) => {
 $('#cardStack').addEventListener('pointerleave', () => {
   $('#cardStack').querySelectorAll('.credit-card').forEach((c) => ['--rx', '--ry'].forEach((v) => c.style.removeProperty(v)));
 });
+
+// Tabbed panels (Spending, Investments): the bar shows one view at a time and remembers it.
+// A view that has no data (its pane is [hidden], like Fund scan without funds) loses its tab.
+function setupTabs(panel) {
+  const bar = panel.querySelector('.tabbar');
+  const tabs = [...bar.querySelectorAll('[data-pane]')];
+  const paneOf = (tab) => document.getElementById(tab.dataset.pane);
+  const remembered = `kosh:tab:${panel.id}`;
+  const show = (tab, animate = false) => {
+    for (const t of tabs) {
+      const on = t === tab;
+      t.setAttribute('aria-pressed', String(on));
+      paneOf(t).classList.toggle('tab-off', !on);
+      paneOf(t).classList.toggle('tab-on', on && animate);
+    }
+  };
+  let preferred = null;
+  try { preferred = localStorage.getItem(remembered); } catch { /* private mode */ }
+  // Fund scan and Tax load after Holdings, so the remembered tab may only appear later.
+  const sync = () => {
+    tabs.forEach((t) => { t.hidden = paneOf(t).hidden; });
+    bar.hidden = tabs.filter((t) => !t.hidden).length < 2;
+    const current = tabs.find((t) => t.getAttribute('aria-pressed') === 'true');
+    const wanted = tabs.find((t) => t.dataset.pane === preferred && !t.hidden);
+    if (wanted) { if (wanted !== current) show(wanted); } else if (!current || current.hidden) show(tabs.find((t) => !t.hidden) ?? tabs[0]);
+  };
+  bar.addEventListener('click', (event) => {
+    const tab = event.target.closest('[data-pane]');
+    if (!tab || tab.getAttribute('aria-pressed') === 'true') return;
+    show(tab, true);
+    preferred = tab.dataset.pane;
+    try { localStorage.setItem(remembered, preferred); } catch { /* private mode */ }
+  });
+  // Watch only the panes, not the bar, so hiding a tab here doesn't call sync again.
+  const observer = new MutationObserver(sync);
+  tabs.forEach((t) => observer.observe(paneOf(t), { attributes: true, attributeFilter: ['hidden'] }));
+  show(tabs[0]);
+  sync();
+}
+document.querySelectorAll('.panel.tabbed').forEach(setupTabs);
 
 $('.nav-links').addEventListener('click', (event) => {
   const button = event.target.closest('button[data-target]');

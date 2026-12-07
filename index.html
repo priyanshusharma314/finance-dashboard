@@ -29,14 +29,11 @@
         <div class="nav-links">
           <button class="nav-link active" data-target="top" title="Overview"><span aria-hidden="true">⌂</span><em>Overview</em></button>
           <button class="nav-link" data-target="spending" title="Spending"><span aria-hidden="true">▥</span><em>Spending</em></button>
-          <button class="nav-link" data-target="categories" title="Categories"><span aria-hidden="true">◑</span><em>Categories</em></button>
           <button class="nav-link" data-target="accounts" title="Cards &amp; accounts"><span aria-hidden="true">▭</span><em>Cards</em></button>
           <button class="nav-link" data-target="watch" title="Subscriptions &amp; alerts"><span aria-hidden="true">↺</span><em>Subscriptions</em></button>
           <button class="nav-link" data-target="activity" title="Transactions"><span aria-hidden="true">⇅</span><em>Activity</em></button>
-          <button class="nav-link" data-target="portfolio" title="Portfolio"><span aria-hidden="true">◔</span><em>Portfolio</em></button>
+          <button class="nav-link" data-target="investments" title="Investments: holdings, fund scan, tax"><span aria-hidden="true">◔</span><em>Investments</em></button>
           <button class="nav-link" data-target="epf" title="EPF"><span aria-hidden="true">◫</span><em>EPF</em></button>
-          <button class="nav-link" data-target="scan" title="Fund scan"><span aria-hidden="true">◎</span><em>Fund scan</em></button>
-          <button class="nav-link" data-target="tax" title="Tax view"><span aria-hidden="true">%</span><em>Tax view</em></button>
           <button class="nav-link" data-target="statements" title="Statements"><span aria-hidden="true">≡</span><em>Statements</em></button>
         </div>
         <button class="nav-link rail-bottom" data-action="logout" title="Sign out"><span aria-hidden="true">⏻</span><em>Sign out</em></button>
@@ -93,7 +90,9 @@
               </div>
             </section>
 
-            <section class="panel flow" id="spending">
+            <section class="panel tabbed" id="spending">
+              <div class="toggle tabbar" role="group" aria-label="Spending view"><button type="button" data-pane="flowPane" aria-pressed="true">6 months</button><button type="button" data-pane="categories" aria-pressed="false">Categories</button><button type="button" data-pane="monthPane" aria-pressed="false">This month</button></div>
+              <div class="tab-pane flow" id="flowPane">
               <div class="panel-head">
                 <div><p class="eyebrow">Last 6 months</p><h2>Spending flow</h2></div>
                 <div class="flow-controls">
@@ -105,26 +104,29 @@
               <p class="readout" id="monthReadout" aria-live="polite"></p>
               <div class="subhead"><h3>Daily · <span id="chartTitle">this month</span></h3><p class="readout" id="dailyReadout"></p></div>
               <div class="daily" id="spendChart"><div class="skel skel-daily"></div></div>
-            </section>
+              </div>
 
-            <section class="panel categories-panel" id="categories">
+              <div class="tab-pane categories-panel" id="categories">
               <div class="panel-head"><div><p class="eyebrow">Where it went · <span id="categoryMonth">this month</span></p><h2>By category</h2></div></div>
               <div class="category-wrap" id="categoryBreakdown"><div class="skel skel-donut"></div><div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div></div></div>
               <div class="category-foot" id="categoryFoot"></div>
+              </div>
+
+              <div class="tab-pane two-up" id="monthPane">
+                <div>
+                  <div class="panel-head"><div><p class="eyebrow">This month</p><h2>Paid from</h2></div></div>
+                  <div class="donut-wrap" id="paidFrom"><div class="skel skel-donut"></div></div>
+                </div>
+                <div>
+                  <div class="panel-head"><div><p class="eyebrow">This month</p><h2>Top merchants</h2></div></div>
+                  <div class="merchant-list" id="merchantList"><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
+                </div>
+              </div>
             </section>
 
-            <div class="two-up">
-              <section class="panel">
-                <div class="panel-head"><div><p class="eyebrow">This month</p><h2>Paid from</h2></div></div>
-                <div class="donut-wrap" id="paidFrom"><div class="skel skel-donut"></div></div>
-              </section>
-              <section class="panel">
-                <div class="panel-head"><div><p class="eyebrow">This month</p><h2>Top merchants</h2></div></div>
-                <div class="merchant-list" id="merchantList"><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
-              </section>
-            </div>
-
-            <section class="panel portfolio-panel is-loading" id="portfolio">
+            <section class="panel tabbed" id="investments">
+              <div class="toggle tabbar" role="group" aria-label="Investments view"><button type="button" data-pane="portfolio" aria-pressed="true">Holdings</button><button type="button" data-pane="scan" aria-pressed="false">Fund scan</button><button type="button" data-pane="tax" aria-pressed="false">Tax</button></div>
+              <div class="tab-pane portfolio-panel is-loading" id="portfolio">
               <div class="panel-head">
                 <div>
                   <p class="eyebrow">Portfolio · funds &amp; stocks</p>
@@ -143,27 +145,9 @@
               <div id="holdingsList"></div>
               <p class="fine-print" id="portfolioNote"></p>
               <div id="casCheck"></div>
-            </section>
-
-            <section class="panel epf-panel is-loading" id="epf">
-              <div class="panel-head">
-                <div>
-                  <p class="eyebrow">EPF · provident fund</p>
-                  <h2 class="big-figure figure skel-text" id="epfValue">—</h2>
-                  <p class="trend" id="epfTrend"></p>
-                </div>
-                <div class="panel-actions">
-                  <button class="button secondary" data-open="epfDialog">↻ Update EPF</button>
-                </div>
               </div>
-              <div class="portfolio-stats" id="epfStats"></div>
-              <div class="allocation" id="epfSplit"></div>
-              <div class="allocation-legend" id="epfLegend"></div>
-              <div class="epf-accounts" id="epfAccounts"></div>
-              <p class="fine-print" id="epfNote"></p>
-            </section>
 
-            <section class="panel scan-panel is-loading" id="scan" hidden>
+              <div class="tab-pane scan-panel is-loading" id="scan" hidden>
               <div class="panel-head">
                 <div>
                   <p class="eyebrow">Mutual funds · scan</p>
@@ -202,9 +186,9 @@
                 </div>
               </div>
               <p class="fine-print">Benchmarks are index funds (direct plans), so they include a small fund cost: what you could have bought instead. “vs Benchmark” puts the same amounts on the same dates into that index. Returns over 1, 3 and 5 years are yearly (CAGR); in line means within 1 point a year. Allocation goes by each fund's type, not its underlying stocks: sector and stock breakdowns need fund holdings data, which no free source publishes.</p>
-            </section>
+              </div>
 
-            <section class="panel tax-panel is-loading" id="tax" hidden>
+              <div class="tab-pane tax-panel is-loading" id="tax" hidden>
               <div class="panel-head">
                 <div>
                   <p class="eyebrow">Mutual funds · tax view · <span id="taxFy">this financial year</span></p>
@@ -214,14 +198,33 @@
               </div>
               <div class="tax-tiles" id="taxTiles"></div>
               <p class="scan-headline" id="taxHeadline"></p>
-              <div class="subhead"><h3>By fund</h3></div>
-              <div id="taxFunds"></div>
+              <details class="explain fold" id="taxFundsFold"><summary>By fund</summary><div id="taxFunds"></div></details>
               <div id="taxSoon"></div>
               <div id="taxSold"></div>
               <div id="taxElss"></div>
               <p class="fine-print" id="taxCoverage"></p>
               <details class="explain"><summary>Rules used</summary><p>Equity funds (including ELSS, arbitrage and equity index funds) are long-term after 12 months: 12.5% on long-term gains above ₹1.25 lakh a year, 20% on short-term gains. International, gold and silver, and most hybrid funds are long-term after 24 months at 12.5%; short-term gains are taxed at your slab rate. Debt funds are taxed at your slab rate however long you hold them. Units are matched first in, first out from your CDSL emails. A sale is valued at the NAV of the day before its CDSL debit, and a transfer out of your demat account looks like a sale. These are figures, not tax advice: check them against your capital gains statement when you file.</p></details>
+              </div>
             </section>
+
+            <section class="panel epf-panel is-loading" id="epf">
+              <div class="panel-head">
+                <div>
+                  <p class="eyebrow">EPF · provident fund</p>
+                  <h2 class="big-figure figure skel-text" id="epfValue">—</h2>
+                  <p class="trend" id="epfTrend"></p>
+                </div>
+                <div class="panel-actions">
+                  <button class="button secondary" data-open="epfDialog">↻ Update EPF</button>
+                </div>
+              </div>
+              <div class="portfolio-stats" id="epfStats"></div>
+              <div class="allocation" id="epfSplit"></div>
+              <div class="allocation-legend" id="epfLegend"></div>
+              <div class="epf-accounts" id="epfAccounts"></div>
+              <p class="fine-print" id="epfNote"></p>
+            </section>
+
 
             <section class="panel statements-panel" id="statements">
               <div class="panel-head"><div><p class="eyebrow">Reconciliation · SMS vs bank statements</p><h2>Statement check</h2></div></div>
