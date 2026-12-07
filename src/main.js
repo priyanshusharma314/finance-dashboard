@@ -1218,12 +1218,12 @@ function renderLoans(data) {
 // --- PPF ----------------------------------------------------------------------------------------
 function renderPpf(data) {
   const p = data.ppf;
-  $('#ppfAddDeposit').hidden = !p;
-  $('#ppfSetup').textContent = p ? 'Edit' : 'Set up PPF';
+  $('#ppfAddDeposit').hidden = false;
+  $('#ppfSetup').textContent = p && !p.auto ? 'Edit' : 'Set up PPF';
   if (!p) {
     $('#ppfValue').textContent = 'Not set up yet';
     ['#ppfTrend', '#ppfStats', '#ppfRoom', '#ppfDeposits'].forEach((sel) => { $(sel).innerHTML = ''; });
-    $('#ppfNote').textContent = 'Set up your PPF with its balance on 31 March from HDFC NetBanking. After that, deposits from bank SMS that mention PPF are added by themselves.';
+    $('#ppfNote').textContent = 'Set up your PPF with its balance on 31 March from HDFC NetBanking. A new PPF starts by itself from ₹0 with its first transfer: deposits from bank SMS that mention PPF are added by themselves, and you can add others with Add deposit.';
     return;
   }
   countTo($('#ppfValue'), p.balancePaise, moneyRound);
@@ -1240,7 +1240,7 @@ function renderPpf(data) {
     ? `<div class="subhead"><h3>Deposits this year</h3></div>${p.deposits.map((d) => `<div class="diff-row"><span>${esc(dayLabel(d.date))}</span><span>${d.source === 'sms' ? 'From bank SMS' : 'Added by you'}${d.source === 'manual' ? ` · <button type="button" class="link-button" data-ppf-deposit-remove="${esc(d.id)}">remove</button>` : ''}</span><strong>${esc(moneyRound(d.paise))}</strong></div>`).join('')}`
     : '';
   const years = p.years.length ? ` Interest credited since then: ${p.years.map((y) => `FY ${y.fy} ${moneyRound(y.interestPaise)}`).join(', ')} (worked out by Kosh).` : '';
-  $('#ppfNote').textContent = `From your balance on ${fullDay(p.balanceOn)}, plus deposits since.${years} Interest is an estimate: monthly on the lowest balance between the 5th and the month's end, at ${p.ratePct}%.`;
+  $('#ppfNote').textContent = `${p.auto ? `Started from ₹0 with your first PPF transfer on ${fullDay(p.startedOn)}. If the account held money before that, use Set up PPF.` : `From your balance on ${fullDay(p.balanceOn)}, plus deposits since.`}${years} Interest is an estimate: monthly on the lowest balance between the 5th and the month's end, at ${p.ratePct}%.`;
 }
 
 function render(data) {
@@ -1444,7 +1444,7 @@ $('#ppfSetup').addEventListener('click', () => {
   $('#ppfBalance').value = p ? fromPaise(p.balanceOnPaise) : '';
   $('#ppfOpened').value = p?.openedOn ?? '';
   $('#ppfRate').value = p?.ratePct ?? 7.1;
-  $('#ppfRemove').hidden = !p;
+  $('#ppfRemove').hidden = !p || p.auto;
 });
 $('#ppfForm').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -1457,7 +1457,7 @@ $('#ppfRemove').addEventListener('click', () => {
 $('#ppfAddDeposit').addEventListener('click', () => { $('#ppfDepositDate').value = istDay(new Date()); });
 $('#ppfDepositForm').addEventListener('submit', (event) => {
   event.preventDefault();
-  saveWealth({ button: $('#ppfDepositSubmit'), error: $('#ppfDepositError'), body: { action: 'ppf-deposit', date: $('#ppfDepositDate').value, paise: toPaise($('#ppfDepositAmount').value) } });
+  saveWealth({ button: $('#ppfDepositSubmit'), error: $('#ppfDepositError'), body: { action: 'ppf-deposit', date: $('#ppfDepositDate').value, paise: toPaise($('#ppfDepositAmount').value), ...(lastData?.ppf?.auto ? { startOn: lastData.ppf.balanceOn, openedOn: lastData.ppf.openedOn } : {}) } });
 });
 $('#ppfDeposits').addEventListener('click', async (event) => {
   const button = event.target.closest('[data-ppf-deposit-remove]');
