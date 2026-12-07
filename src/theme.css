@@ -198,12 +198,10 @@ small { font-size: 12px; }
 .main-col, .side-col { display: grid; gap: 18px; min-width: 0; }
 .two-up { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
 
-/* Tabbed panels: one panel holds several views (Spending, Investments); the bar picks one. */
+/* Tabbed panels: one panel holds several views (Investments); the bar picks one. */
 .tabbar { margin-bottom: 22px; }
 .tab-pane.tab-off { display: none; }
 .tab-pane.tab-on { animation: rise-in .35s var(--ease); }
-.two-up.tab-pane { gap: 28px; }
-.two-up.tab-pane > div + div { border-left: 1px solid var(--line-soft); padding-left: 28px; }
 
 /* Hero, with a slow pale-cyan and lavender glow */
 .hero { padding: 30px; overflow: hidden; isolation: isolate; background: linear-gradient(165deg, #1a2240 0%, #131a2d 70%); }
@@ -335,10 +333,15 @@ small { font-size: 12px; }
 .bank-icon.tint-icici, .bank-icon.icici { background: rgba(240, 160, 100, .12); color: #f0ad7c; border-color: rgba(240, 160, 100, .2); }
 .bank-icon.tint-sbi, .bank-icon.sbi { background: rgba(100, 170, 240, .12); color: #8cc0f2; border-color: rgba(100, 170, 240, .2); }
 .bank-icon.tint-axis, .bank-icon.axis { background: rgba(236, 130, 175, .12); color: #ee9bbf; border-color: rgba(236, 130, 175, .2); }
+.bank-icon.logo { background: #fff; border-color: transparent; padding: 8px; }
+.bank-icon.logo img, .card-logo img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.card-id.has-logo::before { display: none; }
+.card-logo { flex: none; align-self: center; width: 22px; height: 22px; padding: 3px; border-radius: 7px; background: #fff; }
 .transaction-icon.in { background: var(--positive-soft); color: var(--positive); border-color: transparent; }
 .transaction-icon.out { background: var(--panel-2); color: var(--muted); }
 .transaction-icon.card { background: var(--accent-soft); color: var(--card-ink); border-color: transparent; }
 #accountsList .account-name small + small { color: var(--faint); }
+.accounts-head { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--line-soft); margin-bottom: 8px; }
 #transactionsList {
   max-height: 640px; overflow-y: auto; margin-right: -10px; padding-right: 10px;
   scrollbar-width: thin; scrollbar-color: var(--line) transparent;
@@ -731,8 +734,8 @@ button.cat-tag:active { transform: scale(.94); }
   .layout, .main-col, .side-col { display: contents; }
   .content { display: flex; flex-direction: column; gap: 16px; }
   .topbar { margin-bottom: 0; }
-  #top { order: 1; } #accounts { order: 2; } #watch { order: 3; } #spending { order: 4; }
-  #activity { order: 5; } #investments { order: 6; } #epf { order: 7; } #statements { order: 8; }
+  #top { order: 1; } #accounts { order: 2; } #watch { order: 3; } #spending { order: 4; } #categories { order: 5; } .two-up { order: 6; }
+  #activity { order: 7; } #investments { order: 8; } #epf { order: 9; } #statements { order: 10; }
 }
 @media (max-width: 700px) {
   .rail { display: none; }
@@ -752,7 +755,6 @@ button.cat-tag:active { transform: scale(.94); }
   .panel { padding: 18px; border-radius: 20px; }
   .hero { padding: 22px 20px; }
   .two-up { grid-template-columns: 1fr; gap: 16px; }
-  .two-up.tab-pane > div + div { border-left: 0; padding-left: 0; border-top: 1px solid var(--line-soft); padding-top: 18px; }
   .tabbar { display: flex; }
   .tabbar button { flex: 1; padding-inline: 8px; }
   .stat { padding: 2px 14px; }

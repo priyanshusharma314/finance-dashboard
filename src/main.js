@@ -357,6 +357,13 @@ const issuerTint = (bank) => {
   return ['sbi', 'axis', 'icici', 'hdfc'].includes(key) ? key : 'other';
 };
 
+// Bank logos (public/banks); other banks keep their initial.
+const LOGOS = { hdfc: '/banks/hdfc.svg', icici: '/banks/icici.png', sbi: '/banks/sbi.svg', axis: '/banks/axis.svg' };
+const bankMark = (bank) => {
+  const key = issuerTint(bank);
+  return LOGOS[key] ? `<span class="bank-icon logo"><img src="${LOGOS[key]}" alt="" /></span>` : `<span class="bank-icon tint-${key}">${esc(bank[0])}</span>`;
+};
+
 // A wallet: one card per issuer, one open at a time and the rest as slim strips showing what's owed.
 function renderCards(data) {
   const cards = data.cards ?? [];
@@ -379,7 +386,7 @@ function renderCards(data) {
     const limitLine = limit === null ? 'Limit not set (CARD_LIMITS)' : `${available !== null ? `${moneyRound(available)} available of ` : 'Limit '}${moneyRound(limit)}`;
     const on = g.bank === activeIssuer;
     return `<article class="credit-card tint-${issuerTint(g.bank)}${on ? ' active' : ''}" tabindex="0" role="button" aria-expanded="${on}" data-issuer="${esc(g.bank)}"><i class="sweep" aria-hidden="true"></i>`
-      + `<header><span class="card-id"><b>${esc(g.bank.replace(/\s*Card$/i, ''))}</b><span class="digits">${esc(g.hints.map((h) => `••${h}`).join(' '))}</span></span><span class="peek">${owed === null ? '' : esc(money(owed))}</span></header>`
+      + `<header><span class="card-id${LOGOS[issuerTint(g.bank)] ? ' has-logo' : ''}">${LOGOS[issuerTint(g.bank)] ? `<span class="card-logo"><img src="${LOGOS[issuerTint(g.bank)]}" alt="" /></span>` : ''}<b>${esc(g.bank.replace(/\s*Card$/i, ''))}</b><span class="digits">${esc(g.hints.map((h) => `••${h}`).join(' '))}</span></span><span class="peek">${owed === null ? '' : esc(money(owed))}</span></header>`
       + `<div class="card-body"><div class="owed-row"><div><p class="owed-label">Amount owed</p><p class="owed figure" data-owed="${owed ?? ''}">${owed === null ? '—' : esc(money(owed))}</p></div>`
       + `<div class="month-spend"><small>This month</small><b>${esc(moneyRound(g.spentPaise))}</b></div></div>`
       + `<div class="limit-bar"><span data-grow data-pct="${used.toFixed(2)}" data-delay="${450 + i * 80}"></span></div>`
@@ -410,7 +417,7 @@ function renderAccounts(data) {
   const banks = data.accounts.filter((a) => !a.card);
   const list = $('#accountsList');
   list.innerHTML = banks.length
-    ? banks.map((a) => `<div class="account-row"><span class="bank-icon tint-${issuerTint(a.bank)}">${esc(a.bank[0])}</span><span class="account-name"><b>${esc(accountName(a))}</b><small>This month −${esc(moneyRound(a.spentPaise))} · +${esc(moneyRound(a.receivedPaise))}</small><small>${esc(balanceBasis(a))}</small></span><strong>${a.balancePaise !== null ? esc(money(a.balancePaise)) : '—'}</strong></div>`).join('')
+    ? banks.map((a) => `<div class="account-row">${bankMark(a.bank)}<span class="account-name"><b>${esc(accountName(a))}</b><small>This month −${esc(moneyRound(a.spentPaise))} · +${esc(moneyRound(a.receivedPaise))}</small><small>${esc(balanceBasis(a))}</small></span><strong>${a.balancePaise !== null ? esc(money(a.balancePaise)) : '—'}</strong></div>`).join('')
     : empty('Accounts appear here after their first SMS alert or bank statement.');
   rise(list, animateNext);
 }
@@ -1076,7 +1083,7 @@ function renderStatements(data) {
     if (!parts.length) parts.push(`<p class="muted">${onlyHistory ? `Imported as history: your SMS for this account start ${c.smsSince ? esc(shortDate(isoDay(c.smsSince))) : 'later'}.` : 'Every transaction on the statement has a matching SMS, and nothing extra.'}</p>`);
 
     const period = periodLabel(c).includes('–') ? ` · ${esc(periodLabel(c))}` : '';
-    return `<details class="statement"><summary><span class="bank-icon ${esc(c.bank.toLowerCase())}">${esc(c.bank[0])}</span><span class="statement-title"><b>${esc(accountName(c))}${period}</b><small>${esc(facts.join(' · '))}</small></span>${status}${closing}</summary><div class="statement-body">${parts.join('')}</div></details>`;
+    return `<details class="statement"><summary>${bankMark(c.bank)}<span class="statement-title"><b>${esc(accountName(c))}${period}</b><small>${esc(facts.join(' · '))}</small></span>${status}${closing}</summary><div class="statement-body">${parts.join('')}</div></details>`;
   };
   // The latest month and any month with a difference are shown; the rest fold under one line.
   const group = ([month, list]) => `<div class="stmt-group"><h4>${esc(month)}</h4><div class="stmt-list">${list.map(row).join('')}</div></div>`;
@@ -1425,7 +1432,7 @@ $('#cardStack').addEventListener('pointerleave', () => {
   $('#cardStack').querySelectorAll('.credit-card').forEach((c) => ['--rx', '--ry'].forEach((v) => c.style.removeProperty(v)));
 });
 
-// Tabbed panels (Spending, Investments): the bar shows one view at a time and remembers it.
+// Tabbed panels (Investments): the bar shows one view at a time and remembers it.
 // A view that has no data (its pane is [hidden], like Fund scan without funds) loses its tab.
 function setupTabs(panel) {
   const bar = panel.querySelector('.tabbar');

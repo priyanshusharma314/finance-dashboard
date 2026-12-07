@@ -29,6 +29,7 @@
         <div class="nav-links">
           <button class="nav-link active" data-target="top" title="Overview"><span aria-hidden="true">⌂</span><em>Overview</em></button>
           <button class="nav-link" data-target="spending" title="Spending"><span aria-hidden="true">▥</span><em>Spending</em></button>
+          <button class="nav-link" data-target="categories" title="Categories"><span aria-hidden="true">◑</span><em>Categories</em></button>
           <button class="nav-link" data-target="accounts" title="Cards &amp; accounts"><span aria-hidden="true">▭</span><em>Cards</em></button>
           <button class="nav-link" data-target="watch" title="Subscriptions &amp; alerts"><span aria-hidden="true">↺</span><em>Subscriptions</em></button>
           <button class="nav-link" data-target="activity" title="Transactions"><span aria-hidden="true">⇅</span><em>Activity</em></button>
@@ -90,9 +91,7 @@
               </div>
             </section>
 
-            <section class="panel tabbed" id="spending">
-              <div class="toggle tabbar" role="group" aria-label="Spending view"><button type="button" data-pane="flowPane" aria-pressed="true">6 months</button><button type="button" data-pane="categories" aria-pressed="false">Categories</button><button type="button" data-pane="monthPane" aria-pressed="false">This month</button></div>
-              <div class="tab-pane flow" id="flowPane">
+            <section class="panel flow" id="spending">
               <div class="panel-head">
                 <div><p class="eyebrow">Last 6 months</p><h2>Spending flow</h2></div>
                 <div class="flow-controls">
@@ -104,25 +103,24 @@
               <p class="readout" id="monthReadout" aria-live="polite"></p>
               <div class="subhead"><h3>Daily · <span id="chartTitle">this month</span></h3><p class="readout" id="dailyReadout"></p></div>
               <div class="daily" id="spendChart"><div class="skel skel-daily"></div></div>
-              </div>
+            </section>
 
-              <div class="tab-pane categories-panel" id="categories">
+            <section class="panel categories-panel" id="categories">
               <div class="panel-head"><div><p class="eyebrow">Where it went · <span id="categoryMonth">this month</span></p><h2>By category</h2></div></div>
               <div class="category-wrap" id="categoryBreakdown"><div class="skel skel-donut"></div><div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div></div></div>
               <div class="category-foot" id="categoryFoot"></div>
-              </div>
-
-              <div class="tab-pane two-up" id="monthPane">
-                <div>
-                  <div class="panel-head"><div><p class="eyebrow">This month</p><h2>Paid from</h2></div></div>
-                  <div class="donut-wrap" id="paidFrom"><div class="skel skel-donut"></div></div>
-                </div>
-                <div>
-                  <div class="panel-head"><div><p class="eyebrow">This month</p><h2>Top merchants</h2></div></div>
-                  <div class="merchant-list" id="merchantList"><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
-                </div>
-              </div>
             </section>
+
+            <div class="two-up">
+              <section class="panel">
+                <div class="panel-head"><div><p class="eyebrow">This month</p><h2>Paid from</h2></div></div>
+                <div class="donut-wrap" id="paidFrom"><div class="skel skel-donut"></div></div>
+              </section>
+              <section class="panel">
+                <div class="panel-head"><div><p class="eyebrow">This month</p><h2>Top merchants</h2></div></div>
+                <div class="merchant-list" id="merchantList"><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
+              </section>
+            </div>
 
             <section class="panel tabbed" id="investments">
               <div class="toggle tabbar" role="group" aria-label="Investments view"><button type="button" data-pane="portfolio" aria-pressed="true">Holdings</button><button type="button" data-pane="scan" aria-pressed="false">Fund scan</button><button type="button" data-pane="tax" aria-pressed="false">Tax</button></div>
@@ -238,7 +236,7 @@
               <div class="panel-head"><div><p class="eyebrow">Credit cards</p><h2>My cards</h2></div></div>
               <div class="card-stack" id="cardStack"><div class="skel skel-card"></div><div class="skel skel-strip"></div></div>
               <p class="fine-print" id="cardNote"></p>
-              <div class="subhead"><h3>Bank accounts</h3></div>
+              <div class="panel-head accounts-head"><div><p class="eyebrow">Bank accounts</p><h2>My accounts</h2></div></div>
               <div id="accountsList"><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
             </section>
             <section class="panel watch-panel" id="watch">
