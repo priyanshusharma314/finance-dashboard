@@ -1,8 +1,10 @@
 import { ALERT_ID, hide, unhideAll } from '../lib/alerts.js';
 import { ask } from '../lib/ask.js';
 import { isAuthenticated } from '../lib/auth.js';
+import { setBudget } from '../lib/budgets.js';
 import { CATEGORY_IDS, setOverride } from '../lib/categories.js';
 import { EPF_KEY, epfReply, ingestEpf, removeEpf } from '../lib/epf.js';
+import { loadYearReview } from '../lib/review.js';
 import { guessPendingCategories, loadSummary } from '../lib/statements.js';
 import { addPpfDeposit, removeLoan, removePpf, removePpfDeposit, setLoan, setPpf } from '../lib/wealth.js';
 
@@ -18,6 +20,8 @@ import { addPpfDeposit, removeLoan, removePpf, removePpfDeposit, setLoan, setPpf
 //       { action: "epf-remove", key }  forget one PF account
 //       { action: "ppf", balancePaise, balanceOn, openedOn, ratePct }  set up PPF (lib/wealth.js)
 //       { action: "ppf-deposit", date, paise } / { action: "ppf-deposit-remove", id } / { action: "ppf-remove" }
+//       { action: "budget", category, monthlyPaise|null }  set a category budget, or null for the suggestion (lib/budgets.js)
+//       { action: "review", fyStart? }  the year in review: the last complete financial year, or the one asked for (lib/review.js)
 //       { action: "loan", id?, lender, kind, outstandingPaise, asOf, ratePct, emiPaise, emiDay } / { action: "loan-remove", id }
 
 async function post(request, response) {
@@ -44,10 +48,15 @@ async function post(request, response) {
     await removeEpf(body.key);
     return response.status(200).json({ ok: true });
   }
-  const wealth = { ppf: setPpf, 'ppf-deposit': addPpfDeposit, 'ppf-deposit-remove': (b) => removePpfDeposit(b.id), 'ppf-remove': removePpf, loan: setLoan, 'loan-remove': (b) => removeLoan(b.id) }[body.action];
+  const wealth = { budget: setBudget, ppf: setPpf, 'ppf-deposit': addPpfDeposit, 'ppf-deposit-remove': (b) => removePpfDeposit(b.id), 'ppf-remove': removePpf, loan: setLoan, 'loan-remove': (b) => removeLoan(b.id) }[body.action];
   if (wealth) {
     const result = await wealth(body);
     return response.status(result.error ? 400 : 200).json(result);
+  }
+  if (body.action === 'review') {
+    const fyStart = body.fyStart === undefined || body.fyStart === null ? null : Number(body.fyStart);
+    if (fyStart !== null && !(Number.isInteger(fyStart) && fyStart >= 2000 && fyStart <= 2100)) return response.status(400).json({ error: 'Say which financial year.' });
+    return response.status(200).json(await loadYearReview({ fyStart }));
   }
   if (body.action === 'ask') {
     const answer = await ask(body.question);

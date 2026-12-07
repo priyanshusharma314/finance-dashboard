@@ -29,9 +29,11 @@
         <div class="nav-links">
           <button class="nav-link active" data-target="top" title="Overview"><span aria-hidden="true">⌂</span><em>Overview</em></button>
           <button class="nav-link" data-target="networth" title="Net worth"><span aria-hidden="true">◇</span><em>Net worth</em></button>
+          <button class="nav-link" data-target="savings" title="Savings"><span aria-hidden="true">◎</span><em>Savings</em></button>
           <button class="nav-link" data-target="spending" title="Spending"><span aria-hidden="true">▥</span><em>Spending</em></button>
           <button class="nav-link" data-target="categories" title="Categories"><span aria-hidden="true">◑</span><em>Categories</em></button>
           <button class="nav-link" data-target="accounts" title="Cards &amp; accounts"><span aria-hidden="true">▭</span><em>Cards</em></button>
+          <button class="nav-link" data-target="upcoming" title="Coming up"><span aria-hidden="true">◷</span><em>Coming up</em></button>
           <button class="nav-link" data-target="loans" title="Loans"><span aria-hidden="true">⊖</span><em>Loans</em></button>
           <button class="nav-link" data-target="watch" title="Subscriptions &amp; alerts"><span aria-hidden="true">↺</span><em>Subscriptions</em></button>
           <button class="nav-link" data-target="activity" title="Transactions"><span aria-hidden="true">⇅</span><em>Activity</em></button>
@@ -61,6 +63,12 @@
 
         <div class="layout">
           <div class="main-col">
+            <div class="review-banner" id="reviewBanner" hidden>
+              <span class="spark" aria-hidden="true">✦</span>
+              <p id="reviewBannerText">Your financial year is done.</p>
+              <button class="button primary" type="button" id="reviewBannerOpen">See your year</button>
+              <button class="icon-button" type="button" id="reviewBannerClose" aria-label="Hide">×</button>
+            </div>
             <section class="panel ask-panel" id="ask" hidden>
               <form class="ask-form" id="askForm">
                 <span class="spark" aria-hidden="true">✦</span>
@@ -109,6 +117,19 @@
                 <div><h4>You owe <b class="figure" id="worthOweTotal"></b></h4><div class="worth-rows" id="worthOwe"></div></div>
               </div>
               <p class="fine-print" id="worthNote"></p>
+            </section>
+            <section class="panel savings-panel is-loading" id="savings">
+              <div class="panel-head">
+                <div>
+                  <p class="eyebrow" id="savingsEyebrow">Savings rate · money in minus spending</p>
+                  <h2 class="big-figure figure skel-text" id="savingsRate">—</h2>
+                  <p class="trend" id="savingsTrend"></p>
+                </div>
+                <button class="button secondary" id="reviewOpen" type="button">Year in review</button>
+              </div>
+              <div class="portfolio-stats" id="savingsStats"></div>
+              <div class="savings-bars" id="savingsBars"></div>
+              <p class="fine-print" id="savingsNote"></p>
             </section>
 
             <section class="panel flow" id="spending">
@@ -278,6 +299,11 @@
               <div class="panel-head accounts-head"><div><p class="eyebrow">Bank accounts</p><h2>My accounts</h2></div></div>
               <div id="accountsList"><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
             </section>
+            <section class="panel upcoming-panel" id="upcoming">
+              <div class="panel-head"><div><p class="eyebrow">Next 30 days · learned from your payments</p><h2>Coming up</h2></div><p class="watch-total" id="upcomingTotal"></p></div>
+              <div id="upcomingList"><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
+              <p class="fine-print" id="upcomingNote"></p>
+            </section>
             <section class="panel loans-panel" id="loans">
               <div class="panel-head"><div><p class="eyebrow">Loans</p><h2>My loans</h2></div><button class="button secondary" data-open="loanDialog">+ Add loan</button></div>
               <div id="loanList"></div>
@@ -366,6 +392,38 @@
           <button type="submit" class="button primary" id="ppfDepositSubmit">Add</button>
         </div>
       </form>
+    </dialog>
+
+    <dialog id="budgetDialog">
+      <form class="modal" id="budgetForm">
+        <p class="eyebrow">Monthly budget</p>
+        <h2 id="budgetTitle">Budget</h2>
+        <p class="modal-copy" id="budgetHint"></p>
+        <input type="hidden" id="budgetCategory" />
+        <label class="field-label">Budget a month (₹)<input type="number" id="budgetAmount" min="100" step="1" inputmode="numeric" required /></label>
+        <p class="login-error" id="budgetError" role="alert"></p>
+        <div class="modal-actions">
+          <button type="button" class="button secondary" id="budgetReset">Use suggestion</button>
+          <button type="button" class="button secondary" data-close>Cancel</button>
+          <button type="submit" class="button primary" id="budgetSubmit">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="reviewDialog">
+      <div class="modal review-modal">
+        <div class="review-top">
+          <div>
+            <p class="eyebrow">Year in review</p>
+            <h2 id="reviewTitle">Your year</h2>
+          </div>
+          <select id="reviewYear" aria-label="Financial year" hidden></select>
+        </div>
+        <div id="reviewBody" aria-live="polite"><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
+        <div class="modal-actions">
+          <button type="button" class="button secondary" data-close>Close</button>
+        </div>
+      </div>
     </dialog>
 
     <dialog id="loanDialog">

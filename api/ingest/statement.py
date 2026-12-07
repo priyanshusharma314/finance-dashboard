@@ -802,8 +802,11 @@ def handle(method, headers, body, store=None):
 
 GRAPH = "https://graph.facebook.com/" + (os.environ.get("WHATSAPP_API_VERSION") or "v23.0")
 MAX_MEDIA_BYTES = 10_000_000
-HELP = ("Forward me your EPFO passbook PDF (EPFO bot → Download Passbook) or its “Your EPF Balance” message, "
+HELP = ("*Ask me about your money*, like “net worth”, “balance”, “spent today”, “what’s due”, “budgets”, "
+        "“loan”, “PPF” or “food last month”.\n\n"
+        "Forward me your EPFO passbook PDF (EPFO bot → Download Passbook) or its “Your EPF Balance” message, "
         "and I'll update Kosh. ICICI/HDFC statement PDFs and CDSL CAS PDFs work too.")
+GREETING = re.compile(r"^\s*(?:hi|hello|hey|help|menu|start)\b", re.I)
 
 
 def http_request(url, data=None, headers=None, method=None, limit=MAX_MEDIA_BYTES):
@@ -859,6 +862,19 @@ def epf_text_reply(text, host, http=http_request):
     return result.get("message") or result.get("error") or "Couldn't save that."
 
 
+def ask_text_reply(text, host, http=http_request):
+    """Any other text is a question about your money: lib/bot.js answers it via the SMS endpoint."""
+    try:
+        status, body = http(f"https://{host}/api/ingest/sms", data=json.dumps({"ask_text": text[:2000]}).encode(),
+                            headers={"Content-Type": "application/json", "X-Ingest-Token": os.environ.get("INGEST_TOKEN", "")}, method="POST")
+        result = json.loads(body)
+    except urllib.error.HTTPError as error:
+        result = json.loads(error.read() or b"{}")
+    except Exception:
+        return "Couldn't look that up just now. Try again in a minute."
+    return result.get("message") or result.get("error") or HELP
+
+
 def whatsapp_message(message, host, store, http=http_request):
     """Handles one incoming message. Returns the reply text, or None to stay silent."""
     if re.sub(r"\D", "", str(message.get("from", ""))) not in allowed_senders():
@@ -880,7 +896,9 @@ def whatsapp_message(message, host, store, http=http_request):
         text = str((message.get("text") or {}).get("body", ""))
         if re.search(r"total\s+pf\s+balance", text, re.I):
             return epf_text_reply(text, host, http=http)
-        return HELP
+        if not text.strip() or GREETING.match(text):
+            return HELP
+        return ask_text_reply(text, host, http=http)
     return HELP
 
 

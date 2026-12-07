@@ -598,6 +598,57 @@ i[class*="cat-"] { background: var(--c); }
 .category-list li > em { font-style: normal; color: var(--faint); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
 .cat-bar { grid-column: 2 / -1; height: 3px; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
 .cat-bar span { display: block; height: 100%; border-radius: 3px; background: var(--c); transition: width 1s var(--ease); }
+.cat-bar.budget { position: relative; overflow: visible; height: 4px; }
+.cat-bar.budget > span { background: var(--positive); }
+.cat-bar.budget.fast > span { background: var(--gold); }
+.cat-bar.budget.over > span { background: var(--warn); }
+.cat-bar .pace { position: absolute; top: -3px; width: 2px; height: 10px; margin-left: -1px; border-radius: 1px; background: var(--text); opacity: .55; }
+.budget-line { grid-column: 2 / -1; color: var(--faint); font-size: 11.5px; margin-top: -2px; }
+.budget-line.fast { color: var(--gold); }
+.budget-line.over { color: var(--warn); }
+.budget-line .link-button { color: inherit; font-size: inherit; }
+.category-note.budget-warn { color: var(--gold); }
+
+/* Year in review */
+.review-banner { display: flex; align-items: center; gap: 12px; padding: 12px 14px 12px 18px; border-radius: var(--radius); border: 1px solid rgba(214, 183, 122, .35); background: linear-gradient(90deg, rgba(214, 183, 122, .14), rgba(214, 183, 122, .04)); }
+.review-banner[hidden] { display: none; }
+.review-banner p { flex: 1; margin: 0; font-size: 14px; }
+.review-banner .spark { color: var(--gold); }
+.icon-button { background: none; border: 0; color: var(--faint); font-size: 20px; line-height: 1; cursor: pointer; padding: 4px 6px; border-radius: 8px; }
+.icon-button:hover { color: var(--text); background: var(--line-soft); }
+.review-modal { width: min(640px, calc(100vw - 24px)); max-height: calc(100vh - 48px); overflow-y: auto; overscroll-behavior: contain; }
+.review-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.review-top select { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; font: inherit; font-size: 13px; }
+.review-hero { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; margin: 14px 0 16px; }
+.review-hero span { color: var(--muted); font-size: 13px; }
+.review-hero strong { font: 500 40px/1 var(--display); letter-spacing: -.03em; }
+.review-hero strong.positive { color: var(--positive); }
+.review-hero strong.warning { color: var(--warn); }
+.review-hero em { color: var(--muted); font-style: normal; font-size: 13px; }
+.review-text { margin: 16px 0 4px; padding: 14px 16px; border-radius: 14px; background: var(--panel-2); border: 1px solid var(--line-soft); color: var(--muted); font-size: 13.5px; line-height: 1.6; }
+.review-text .spark { color: var(--gold); }
+.review-modal .subhead { margin-top: 20px; }
+.review-modal .category-list { margin-top: 8px; }
+.review-months { margin-top: 10px; }
+.review-place { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line-soft); }
+.review-place:first-of-type { border-top: 0; }
+.review-place b { display: block; font-weight: 500; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-place small { color: var(--faint); font-size: 12px; }
+.review-place strong { font-size: 15px; }
+.review-months .savings-month b { font-size: 10.5px; }
+.review-facts { margin: 18px 0 8px; padding: 0; list-style: none; display: grid; gap: 8px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.review-facts li { padding-left: 16px; position: relative; }
+.review-facts li::before { content: ''; position: absolute; left: 2px; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--gold); }
+.review-facts b { color: var(--text); font-weight: 500; }
+@media (max-width: 640px) {
+  .review-banner { flex-wrap: wrap; }
+  .review-banner p { flex-basis: calc(100% - 60px); }
+  .review-modal { padding: 22px 18px; }
+  .review-hero strong { font-size: 32px; }
+  .review-modal .portfolio-stats { display: grid; grid-template-columns: 1fr 1fr; }
+  .review-modal .portfolio-stats div { flex-direction: column; align-items: flex-start; gap: 4px; }
+  #savings .panel-head { flex-wrap: wrap; }
+}
 .category-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 13px; }
 .category-foot:empty { display: none; }
 .category-foot .apart-label { color: var(--faint); font: 500 10px var(--label); letter-spacing: .1em; text-transform: uppercase; }
@@ -773,6 +824,31 @@ button.cat-tag:active { transform: scale(.94); }
 .bill-amount { display: grid; justify-items: end; gap: 5px; }
 .bill-amount strong { font: 500 15px var(--display); font-variant-numeric: lining-nums tabular-nums; }
 
+/* Savings */
+.savings-bars { display: flex; gap: 10px; align-items: flex-end; height: 130px; margin-top: 4px; }
+.savings-month { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 6px; color: var(--faint); }
+.savings-month b { font: 500 12px var(--display); color: var(--muted); text-align: center; font-variant-numeric: lining-nums tabular-nums; }
+.savings-bar { flex: 1; display: flex; align-items: flex-end; }
+.savings-bar i { display: block; width: 100%; border-radius: 8px 8px 3px 3px; background: linear-gradient(180deg, rgba(99, 201, 157, .55), rgba(99, 201, 157, .15)); transition: height 1s var(--ease); }
+.savings-month.negative .savings-bar i { background: linear-gradient(180deg, rgba(240, 139, 109, .55), rgba(240, 139, 109, .15)); }
+.savings-month.live b { color: var(--text); }
+.savings-month.live .savings-bar i { box-shadow: inset 0 0 0 1px rgba(99, 201, 157, .5); }
+.savings-month em { font: 500 10px var(--label); font-style: normal; letter-spacing: .06em; text-transform: uppercase; text-align: center; }
+#savingsRate { font-size: clamp(46px, 5.2vw, 66px); letter-spacing: -.045em; line-height: 1; margin: 14px 0 14px; }
+
+/* Coming up */
+.upcoming-row { display: grid; grid-template-columns: 40px 36px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; }
+.upcoming-row + .upcoming-row { box-shadow: 0 -1px 0 var(--line-soft); }
+.upcoming-row .bank-icon { width: 36px; height: 36px; }
+.upcoming-row .watch-name { min-width: 0; }
+.date-chip { display: grid; justify-items: center; line-height: 1.05; padding: 6px 0; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); }
+.date-chip b { font: 500 16px var(--display); font-variant-numeric: lining-nums tabular-nums; }
+.date-chip small { color: var(--faint); font: 500 9.5px var(--label); letter-spacing: .08em; text-transform: uppercase; }
+.upcoming-row.incoming .date-chip { border-color: rgba(99, 201, 157, .3); }
+.upcoming-row .watch-amount { display: grid; justify-items: end; gap: 4px; }
+.tag { font: 500 9.5px var(--label); font-style: normal; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); border: 1px solid var(--line); border-radius: 999px; padding: 2px 7px; }
+.tag.warning { color: var(--warn); border-color: rgba(240, 139, 109, .35); }
+
 /* Loans */
 .loan + .loan { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line-soft); }
 .loan-head { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 12px; }
@@ -798,8 +874,8 @@ button.cat-tag:active { transform: scale(.94); }
   .layout, .main-col, .side-col { display: contents; }
   .content { display: flex; flex-direction: column; gap: 16px; }
   .topbar { margin-bottom: 0; }
-  #top { order: 1; } #networth { order: 2; } #accounts { order: 3; } #loans { order: 4; } #watch { order: 5; } #spending { order: 6; } #categories { order: 7; }
-  .two-up { order: 8; } #activity { order: 9; } #investments { order: 10; } #epf { order: 11; } #ppf { order: 12; } #statements { order: 13; }
+  #top { order: 1; } #networth { order: 2; } #savings { order: 3; } #accounts { order: 4; } #upcoming { order: 5; } #loans { order: 6; } #watch { order: 7; }
+  #spending { order: 8; } #categories { order: 9; } .two-up { order: 10; } #activity { order: 11; } #investments { order: 12; } #epf { order: 13; } #ppf { order: 14; } #statements { order: 15; }
 }
 @media (max-width: 700px) {
   .rail { display: none; }

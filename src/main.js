@@ -274,6 +274,13 @@ function renderPaidFrom(data) {
 // This month's spending by category, with Investments and Transfers shown apart.
 let sorting = false; // the AI is sorting new merchants right now
 const PAUSE_TEXT = { limit: 'Gemini free-tier limit reached', key: 'Gemini rejected the API key', busy: "Gemini didn't respond", reply: "Gemini's reply couldn't be read", request: 'Gemini rejected the request' };
+// Budgets (lib/budgets.js): suggested from your last three full months until you set one.
+const budgetOf = (id) => (lastData?.budgets ?? []).find((b) => b.id === id) ?? null;
+const BUDGET_STATUS = {
+  ok: (b) => (b.spentPaise >= b.budgetPaise ? 'Right on budget' : `On track · ${moneyRound(b.budgetPaise - b.spentPaise)} left`),
+  fast: (b) => `Faster than usual · ${moneyRound(Math.max(0, b.budgetPaise - b.spentPaise))} left`,
+  over: (b) => `Over by ${moneyRound(b.spentPaise - b.budgetPaise)}`
+};
 function renderCategories(data, animate = animateNext) {
   const c = data.categories ?? { spending: [], apart: [], pending: 0, ai: false };
   $('#categoryMonth').textContent = data.monthLabel;
@@ -284,7 +291,17 @@ function renderCategories(data, animate = animateNext) {
   } else {
     const top = c.spending[0].spentPaise;
     box.innerHTML = donut(c.spending.map((x) => ({ value: x.spentPaise, cls: `cat-${x.id}`, title: `${categoryLabel(x.id)}: ${moneyRound(x.spentPaise)}` })), { label: 'Spending by category', sub: 'spent' })
-      + `<ul class="category-list">${c.spending.map((x, i) => `<li class="cat-${esc(x.id)}"><i></i><span class="cat-name"><b>${esc(categoryLabel(x.id))}</b><small>${esc(x.merchants.join(', '))}${x.count > x.merchants.length ? ` · ${x.count} payments` : ''}</small></span><b>${esc(moneyRound(x.spentPaise))}</b><em>${Math.round((x.spentPaise / total) * 100)}%</em><span class="cat-bar"><span data-grow data-pct="${((x.spentPaise / top) * 100).toFixed(2)}" data-delay="${300 + i * 60}"></span></span></li>`).join('')}</ul>`;
+      + `<ul class="category-list">${c.spending.map((x, i) => {
+        const b = budgetOf(x.id);
+        const bar = b
+          ? `<span class="cat-bar budget ${b.status}"><span data-grow data-pct="${Math.min(100, (x.spentPaise / b.budgetPaise) * 100).toFixed(2)}" data-delay="${300 + i * 60}"></span><i class="pace" data-left="${Math.min(100, (b.expectedPaise / b.budgetPaise) * 100).toFixed(2)}" title="Where you'd usually be by today"></i></span>`
+          : `<span class="cat-bar"><span data-grow data-pct="${((x.spentPaise / top) * 100).toFixed(2)}" data-delay="${300 + i * 60}"></span></span>`;
+        const line = b
+          ? `<span class="budget-line ${b.status}">${esc(BUDGET_STATUS[b.status](b))} · <button type="button" class="link-button" data-budget="${esc(x.id)}">${esc(moneyRound(b.budgetPaise))} budget</button></span>`
+          : `<span class="budget-line"><button type="button" class="link-button" data-budget="${esc(x.id)}">Set a budget</button></span>`;
+        return `<li class="cat-${esc(x.id)}"><i></i><span class="cat-name"><b>${esc(categoryLabel(x.id))}</b><small>${esc(x.merchants.join(', '))}${x.count > x.merchants.length ? ` · ${x.count} payments` : ''}</small></span><b>${esc(moneyRound(x.spentPaise))}</b><em>${Math.round((x.spentPaise / total) * 100)}%</em>${bar}${line}</li>`;
+      }).join('')}</ul>`;
+    box.querySelectorAll('.pace[data-left]').forEach((el) => { el.style.left = `${el.dataset.left}%`; });
     grow(box, animate);
     figure(box.querySelector('[data-total]'), total, short);
     rise(box.querySelector('.category-list'), animate);
@@ -299,7 +316,9 @@ function renderCategories(data, animate = animateNext) {
   else if (c.pending && c.ai) note = `<span class="category-note"><span class="spark" aria-hidden="true">✦</span>${plural(c.pending)} left in Other · AI sorts more on your next visit</span>`;
   else if (c.pending) note = `<span class="category-note">${plural(c.pending)} not recognised yet are in Other · tap a tag to sort</span>`;
   else note = '<span class="category-note">Tap any category tag to change it</span>';
-  $('#categoryFoot').innerHTML = apart + note;
+  const fast = (data.budgets ?? []).filter((x) => x.status !== 'ok');
+  const warn = fast.length ? `<span class="category-note budget-warn">${esc(fast.map((x) => `${categoryLabel(x.id)} ${x.status === 'over' ? 'over budget' : 'running fast'}`).join(' · '))}</span>` : '';
+  $('#categoryFoot').innerHTML = warn + apart + note;
 }
 
 // Merchants the rules don't know: ask the AI in the background (a few rounds per visit), then refresh.
@@ -1215,6 +1234,134 @@ function renderCardBills(data) {
   $('#cardBills').innerHTML = `<p class="eyebrow">Bills</p>${rows.join('')}${missing.length ? `<p class="fine-print">${esc(missing.join(', '))}: the bill shows once a statement email for it reaches Kosh.</p>` : ''}`;
 }
 
+// --- Savings ------------------------------------------------------------------------------------
+// Money in (less transfers between your own accounts) minus spending, per month. Investing counts
+// as saving. The emergency fund is bank balances against usual monthly spending.
+const rateText = (m) => (m && m.ratePct !== null ? `${m.ratePct}%` : '—');
+function renderSavings(data) {
+  const months = data.cashflow ?? [];
+  if (!months.length) return;
+  $('#savings').classList.remove('is-loading');
+  const now = months.at(-1);
+  const done = months.filter((m) => !m.current && m.inPaise > 0);
+  const last = done.at(-1);
+  const show = last ?? now;
+  $('#savingsEyebrow').textContent = `Savings rate · ${show === now ? 'this month so far' : new Date(`${show.month}-15T12:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: IST, month: 'long' })}`;
+  $('#savingsRate').textContent = rateText(show);
+  const trend = $('#savingsTrend');
+  trend.className = `trend ${tone(show.savedPaise)}`;
+  trend.innerHTML = `<b>${esc(signed(show.savedPaise))}</b> <span>${show.savedPaise >= 0 ? 'saved' : 'more spent than came in'}${show !== now ? ` · this month so far ${esc(rateText(now))}` : ''}</span>`;
+  const chips = [['In', moneyRound(show.inPaise)], ['Spent', moneyRound(show.spentPaise)], ['Invested', moneyRound(show.investedPaise)]];
+  if (data.emergency) chips.push(['Emergency fund', `${data.emergency.months} months`]);
+  $('#savingsStats').innerHTML = chips.map(([k, v]) => `<div><span>${esc(k)}</span><strong>${esc(v)}</strong></div>`).join('');
+  const recent = months.slice(-6);
+  const top = Math.max(...recent.map((m) => Math.abs(m.ratePct ?? 0)), 1);
+  $('#savingsBars').innerHTML = recent.map((m, i) => `<div class="savings-month${m.current ? ' live' : ''}${(m.ratePct ?? 0) < 0 ? ' negative' : ''}" title="${esc(`${m.label}: in ${moneyRound(m.inPaise)}, spent ${moneyRound(m.spentPaise)}`)}"><b>${esc(rateText(m))}</b><span class="savings-bar"><i data-grow data-dim="height" data-delay="${150 + i * 50}" data-pct="${Math.max(3, (Math.abs(m.ratePct ?? 0) / top) * 100).toFixed(1)}"></i></span><em>${esc(m.label)}</em></div>`).join('');
+  grow($('#savingsBars'), animateNext);
+  const notes = [];
+  if (data.emergency) notes.push(`Emergency fund: ${moneyRound(data.emergency.liquidPaise)} in the bank covers ${data.emergency.months} months of your usual ${moneyRound(data.emergency.avgSpendPaise)} spending (average of the last ${data.emergency.basedOn === 1 ? 'full month' : `${data.emergency.basedOn} full months`}).`);
+  notes.push('Money moved between your own accounts isn’t counted as money in. Investing counts as saving.');
+  $('#savingsNote').textContent = notes.join(' ');
+}
+
+// --- Year in review -----------------------------------------------------------------------------
+// A financial year at a glance (lib/review.js). Opens on the last complete year Kosh has rows for.
+const fyNow = () => { const d = istDay(Date.now()); return Number(d.slice(5, 7)) >= 4 ? Number(d.slice(0, 4)) : Number(d.slice(0, 4)) - 1; };
+
+function reviewHtml(r) {
+  const stat = (k, v, cls = '') => `<div><span>${esc(k)}</span><strong class="${cls}">${esc(v)}</strong></div>`;
+  const stats = [stat('Money in', moneyRound(r.inPaise)), stat('Spent', moneyRound(r.spentPaise)), stat('Invested', moneyRound(r.investedPaise))];
+  if (r.netWorth) stats.push(stat('Net worth', signed(r.netWorth.changePaise), tone(r.netWorth.changePaise)));
+  const topCat = r.categories[0]?.paise || 1;
+  const cats = r.categories.map((c, i) => `<li class="cat-${esc(c.id)}"><i></i><span class="cat-name"><b>${esc(c.label)}</b></span><b>${esc(moneyRound(c.paise))}</b><em>${c.pct}%</em><span class="cat-bar"><span data-grow data-pct="${((c.paise / topCat) * 100).toFixed(2)}" data-delay="${200 + i * 60}"></span></span></li>`).join('');
+  const topMonth = Math.max(...r.months.map((m) => m.paise), 1);
+  const months = r.months.map((m, i) => `<div class="savings-month${m.month === r.biggest?.month ? ' live' : ''}" title="${esc(`${m.label}: ${moneyRound(m.paise)}`)}"><b>${esc(short(m.paise))}</b><span class="savings-bar"><i data-grow data-dim="height" data-delay="${150 + i * 40}" data-pct="${Math.max(3, (m.paise / topMonth) * 100).toFixed(1)}"></i></span><em>${esc(m.label)}</em></div>`).join('');
+  const merchants = r.merchants.map((m) => `<div class="review-place"><span class="monogram">${esc(initials(m.merchant))}</span><span><b>${esc(m.merchant)}</b><small>${m.count} payment${m.count === 1 ? '' : 's'}</small></span><strong class="figure">${esc(moneyRound(m.paise))}</strong></div>`).join('');
+  const facts = [];
+  if (r.biggest) facts.push(`Biggest month: <b>${esc(new Date(`${r.biggest.month}-15T12:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: IST, month: 'long', year: 'numeric' }))}</b>, ${esc(moneyRound(r.biggest.paise))} spent.`);
+  if (r.subscriptions) facts.push(`Subscriptions: <b>${esc(moneyRound(r.subscriptions.paise))}</b> across ${r.subscriptions.count} service${r.subscriptions.count === 1 ? '' : 's'}.`);
+  if (r.netWorth) facts.push(`Net worth went from ${esc(moneyRound(r.netWorth.fromPaise))} (${esc(dayLabel(r.netWorth.fromDate))}) to <b>${esc(moneyRound(r.netWorth.toPaise))}</b> (${esc(dayLabel(r.netWorth.toDate))}).`);
+  if (r.epf) facts.push(`EPF: ${esc(moneyRound(r.epf.contributedPaise))} contributed${r.epf.interestPaise ? `, <b>${esc(moneyRound(r.epf.interestPaise))}</b> interest credited` : ''}.`);
+  if (r.ppf) facts.push(`PPF: <b>${esc(moneyRound(r.ppf.paise))}</b> deposited in ${r.ppf.deposits} transfer${r.ppf.deposits === 1 ? '' : 's'}.`);
+  const scope = r.partialFrom ? `From ${fullDay(r.partialFrom)}, when Kosh's records start` : `${fullDay(r.from)} to ${fullDay(r.to)}`;
+  return `<p class="modal-copy">${esc(scope)}${r.complete ? '' : ' · year still running'}</p>
+    <div class="review-hero"><span>Saved</span><strong class="figure ${tone(r.savedPaise)}">${esc(moneyRound(r.savedPaise))}</strong>${r.ratePct !== null ? `<em>${esc(String(r.ratePct))}% of money in</em>` : ''}</div>
+    <div class="portfolio-stats">${stats.join('')}</div>
+    ${r.text ? `<p class="review-text"><span class="spark" aria-hidden="true">✦</span> ${esc(r.text)}</p>` : ''}
+    ${cats ? `<div class="subhead"><h3>Where it went</h3></div><ul class="category-list">${cats}</ul>` : ''}
+    ${months ? `<div class="subhead"><h3>Spending by month</h3></div><div class="savings-bars review-months">${months}</div>` : ''}
+    ${merchants ? `<div class="subhead"><h3>Top places</h3></div>${merchants}` : ''}
+    ${facts.length ? `<ul class="review-facts">${facts.map((f) => `<li>${f}</li>`).join('')}</ul>` : ''}`;
+}
+
+async function openReview(fyStart = null) {
+  const dialog = $('#reviewDialog');
+  const body = $('#reviewBody');
+  if (!dialog.open) dialog.showModal();
+  body.innerHTML = '<div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div>';
+  try {
+    const result = await postDashboard({ action: 'review', fyStart });
+    if (!result) return;
+    const r = result.review;
+    const select = $('#reviewYear');
+    select.innerHTML = (result.years ?? []).map((y) => `<option value="${y.fyStart}">FY ${esc(y.label)}</option>`).join('');
+    select.hidden = (result.years ?? []).length < 2;
+    if (!r) { $('#reviewTitle').textContent = 'Your year'; body.innerHTML = empty('No payments recorded in this financial year yet.'); return; }
+    select.value = String(r.fyStart);
+    $('#reviewTitle').textContent = `FY ${r.fy}`;
+    body.innerHTML = reviewHtml(r);
+    grow(body, true);
+  } catch (error) {
+    body.innerHTML = empty(error.message || 'Could not load the review.');
+  }
+}
+
+$('#reviewOpen').addEventListener('click', () => openReview());
+$('#reviewBannerOpen').addEventListener('click', () => openReview(fyNow() - 1));
+$('#reviewYear').addEventListener('change', (event) => openReview(Number(event.target.value)));
+// April: last year has just closed, so the top of the dashboard points to its review (until hidden).
+function renderReviewBanner(data) {
+  const month = Number(istDay(Date.now()).slice(5, 7));
+  const fy = fyNow() - 1;
+  const key = `kosh:review-banner:${fy}`;
+  const banner = $('#reviewBanner');
+  const show = month === 4 && (data.cashflow ?? []).some((m) => m.spentPaise > 0) && localStorage.getItem(key) !== 'hidden';
+  banner.hidden = !show;
+  if (show) $('#reviewBannerText').textContent = `FY ${fy}-${String((fy + 1) % 100).padStart(2, '0')} is done. Here's how your year went.`;
+}
+$('#reviewBannerClose').addEventListener('click', () => {
+  localStorage.setItem(`kosh:review-banner:${fyNow() - 1}`, 'hidden');
+  $('#reviewBanner').hidden = true;
+});
+
+// --- Coming up ----------------------------------------------------------------------------------
+// The next 30 days: loans and card statements give exact dates; everything else is learned from
+// when you've paid it before (lib/upcoming.js), and gets surer as more months come in.
+function renderUpcoming(data) {
+  const u = data.upcoming;
+  if (!u) return;
+  const out = u.items.filter((i) => i.direction === 'out');
+  $('#upcomingTotal').innerHTML = out.length ? `<b class="figure">${esc(moneyRound(u.next30OutPaise))}</b><span>going out</span>` : '';
+  $('#upcomingList').innerHTML = u.items.length ? u.items.map((i) => {
+    const d = new Date(`${i.date}T12:00:00+05:30`);
+    const tags = [];
+    if (i.late) tags.push('<i class="tag warning">not seen yet</i>');
+    else if (i.confidence === 'learning') tags.push('<i class="tag">learning</i>');
+    const icon = i.source === 'pattern' && i.kind !== 'Card bill' ? `<span class="monogram">${esc(initials(i.merchant))}</span>` : logoTile(i.bank ?? i.merchant, 'bank-icon');
+    return `<div class="upcoming-row${i.direction === 'in' ? ' incoming' : ''}"><span class="date-chip"><b>${d.toLocaleDateString('en-IN', { timeZone: IST, day: 'numeric' })}</b><small>${esc(d.toLocaleDateString('en-IN', { timeZone: IST, month: 'short' }))}</small></span>${icon}<span class="watch-name"><b>${esc(i.kind)} · ${esc(i.merchant)}</b><small>${esc(i.basis)}</small></span><span class="watch-amount"><b class="figure${i.direction === 'in' ? ' positive' : ''}">${i.direction === 'in' ? '+' : ''}${i.approx ? '~' : ''}${esc(moneyRound(i.amountPaise))}</b>${tags.join('')}</span></div>`;
+  }).join('') : empty('Kosh learns when your SIPs, EMIs, rent and bills usually go out once it has seen them two months running.');
+  rise($('#upcomingList'), animateNext);
+  const banks = (data.accounts ?? []).filter((a) => !a.card && Number.isFinite(a.balancePaise));
+  const balance = banks.reduce((s, a) => s + a.balancePaise, 0);
+  const notes = [];
+  if (banks.length && out.length) {
+    const left = balance - u.beforeSalaryOutPaise;
+    notes.push(u.salary ? `Bank balance after what's due before your salary on ${ymdDate(u.salary.date)}: ${left < 0 ? `−${moneyRound(-left)}` : moneyRound(left)}.` : `Bank balance after all of these: ${left < 0 ? `−${moneyRound(-left)}` : moneyRound(left)}.`);
+  }
+  if (out.some((i) => i.confidence === 'learning')) notes.push('"Learning" means it has been seen in two months so far.');
+  $('#upcomingNote').textContent = notes.join(' ');
+}
+
 // --- Loans --------------------------------------------------------------------------------------
 const KIND_LABEL = { personal: 'personal loan', home: 'home loan', car: 'car loan', education: 'education loan', other: 'loan' };
 const ordinal = (n) => `${n}${[, 'st', 'nd', 'rd'][n % 100 >> 3 ^ 1 && n % 10] || 'th'}`;
@@ -1288,6 +1435,9 @@ function render(data) {
   renderEpf(data);
   renderPpf(data);
   renderLoans(data);
+  renderUpcoming(data);
+  renderSavings(data);
+  renderReviewBanner(data);
   renderCardBills(data);
   renderNetWorth();
   renderStatements(data);
@@ -1438,6 +1588,31 @@ document.querySelectorAll('[data-open]').forEach((button) => button.addEventList
   dialog.showModal();
 }));
 document.querySelectorAll('dialog [data-close]').forEach((button) => button.addEventListener('click', () => button.closest('dialog').close()));
+
+// --- Budget form --------------------------------------------------------------------------------
+$('#categoryBreakdown').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-budget]');
+  if (!button) return;
+  const id = button.dataset.budget;
+  const b = budgetOf(id);
+  $('#budgetForm').reset();
+  $('#budgetError').textContent = '';
+  $('#budgetCategory').value = id;
+  $('#budgetTitle').textContent = `${categoryLabel(id)} budget`;
+  $('#budgetAmount').value = b ? Math.round(b.budgetPaise / 100) : '';
+  $('#budgetHint').textContent = b?.suggestedPaise
+    ? `Suggested ${moneyRound(b.suggestedPaise)} a month: your average over the last ${b.basedOn === 1 ? 'full month' : `${b.basedOn} full months`}, rounded up.${b.custom ? ' You have set your own.' : ''}`
+    : 'No suggestion yet: Kosh needs a full month of spending in this category first.';
+  $('#budgetReset').hidden = !b?.custom;
+  $('#budgetDialog').showModal();
+});
+$('#budgetForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  saveWealth({ button: $('#budgetSubmit'), error: $('#budgetError'), body: { action: 'budget', category: $('#budgetCategory').value, monthlyPaise: toPaise($('#budgetAmount').value) } });
+});
+$('#budgetReset').addEventListener('click', () => {
+  saveWealth({ button: $('#budgetReset'), error: $('#budgetError'), body: { action: 'budget', category: $('#budgetCategory').value, monthlyPaise: null }, busy: 'Resetting…' });
+});
 
 // --- PPF and loan forms -------------------------------------------------------------------------
 const toPaise = (value) => Math.round(Number(value) * 100);

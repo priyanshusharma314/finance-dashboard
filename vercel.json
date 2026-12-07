@@ -7,6 +7,7 @@
     "api/ingest/statement.py": { "maxDuration": 60, "excludeFiles": "{node_modules,src,dist,public}/**" }
   },
   "headers": [
+    { "source": "/fonts/(.*)", "headers": [{ "key": "Access-Control-Allow-Origin", "value": "*" }] },
     {
       "source": "/(.*)",
       "headers": [

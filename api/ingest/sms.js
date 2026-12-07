@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { parseBankAlert } from '../../lib/sms-parser.js';
 import { readWithAi } from '../../lib/sms-ai.js';
 import { parseCardAlert, parseCardStatement } from '../../lib/card-alerts.js';
+import { answerText } from '../../lib/bot.js';
 import { epfReply, ingestEpf, looksLikeEpf } from '../../lib/epf.js';
 import { redis } from '../../lib/redis.js';
 
@@ -30,6 +31,7 @@ async function fillLimits(transaction) {
 //                                   statement email (amounts due only; kept in dhan:card:statements)
 //   { epf_text }                    the EPFO WhatsApp bot's "Your EPF Balance" reply (one or several, or a
 //                                   pasted chat), forwarded to the Kosh WhatsApp bot (api/ingest/statement.py, lib/epf.js)
+//   { ask_text }                    a question sent to the Kosh WhatsApp bot; answered as { message } (lib/bot.js)
 // The same reply sent as { sms_text } is read as your EPF balance too, not as a bank transaction.
 // The newest 3000 transactions are kept.
 export default async function handler(request, response) {
@@ -37,6 +39,11 @@ export default async function handler(request, response) {
   if (!constantTimeEqual(request.headers['x-ingest-token'], process.env.INGEST_TOKEN)) return response.status(401).json({ error: 'Unauthorised' });
 
   try {
+    if (request.body?.ask_text !== undefined) {
+      const text = String(request.body.ask_text);
+      if (!text.trim() || text.length > 2000) throw new Error('Ask a question about your money.');
+      return response.status(200).json({ ok: true, message: await answerText(text) });
+    }
     if (request.body?.epf_text !== undefined) {
       const text = String(request.body.epf_text);
       if (text.length < 20 || text.length > 100000) throw new Error('Invalid message size.');
