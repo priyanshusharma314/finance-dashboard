@@ -1,5 +1,6 @@
 import './theme.css';
 import { calm, countTo, EASE, grow, reveal, rise, smoothPath } from './motion.js';
+import { netWorthOf } from '../lib/networth.js';
 
 const $ = (selector) => document.querySelector(selector);
 const rupee = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -621,8 +622,12 @@ async function loadPortfolio() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
     renderPortfolio(data);
+    worthState.investments = data.hasHoldings ? data.totals.valuePaise : 0;
+    renderNetWorth();
     if (data.holdings?.some((h) => h.kind === 'fund')) { loadScan(); loadTax(); } else { $('#scan').hidden = true; $('#tax').hidden = true; }
   } catch {
+    worthState.investments = null;
+    renderNetWorth();
     countTo($('#portfolioValue'), null);
     $('#portfolioNote').textContent = "Couldn't load your portfolio. Try Refresh.";
   } finally {
@@ -1094,6 +1099,150 @@ function renderStatements(data) {
   $('#statementList').innerHTML = `${summary}${part(shown)}${older.length ? `<details class="stmt-older"><summary>${esc(plural(older.length, 'older month'))}</summary>${part(older)}</details>` : ''}`;
 }
 
+
+// --- Net worth ----------------------------------------------------------------------------------
+// Bank + investments + EPF + PPF, less card dues and loans. Investments come from /api/portfolio,
+// which loads after the dashboard, so this draws once both are in (and again on each refresh).
+const worthState = { investments: undefined }; // undefined while loading, null if it failed
+const istMonth = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 7);
+const monthShort = (ym) => new Date(`${ym}-15T12:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: IST, month: 'short' }).slice(0, 3);
+
+function renderNetWorth() {
+  const data = lastData;
+  if (!data || worthState.investments === undefined) return;
+  $('#networth').classList.remove('is-loading');
+  const w = netWorthOf(data, worthState.investments);
+  countTo($('#worthValue'), w.totalPaise, (v) => (v < 0 ? `−${moneyRound(-v)}` : moneyRound(v)));
+
+  const history = (data.netWorthHistory ?? []).filter((h) => h.date.slice(0, 7) < istMonth());
+  const before = history.at(-1);
+  const trend = $('#worthTrend');
+  if (before) {
+    const change = w.totalPaise - before.totalPaise;
+    trend.className = `trend ${tone(change)}`;
+    trend.innerHTML = `<b>${esc(signed(change))}</b> <span>since ${esc(fullDay(before.date))}</span>`;
+  } else {
+    trend.className = 'trend';
+    trend.textContent = 'Month-by-month change starts with tonight’s snapshot';
+  }
+
+  const own = [['Bank accounts', w.assets.bank], ['Investments', w.assets.investments], ['EPF', w.assets.epf], ['PPF', w.assets.ppf]].filter(([, v]) => v > 0);
+  $('#worthOwnTotal').textContent = moneyRound(w.assetsPaise);
+  $('#worthBar').innerHTML = own.map(([label, v], i) => `<span class="cat-${i}" data-grow data-delay="${200 + i * 90}" data-pct="${((v / (w.assetsPaise || 1)) * 100).toFixed(2)}" title="${esc(label)}"></span>`).join('');
+  grow($('#worthBar'), animateNext);
+  $('#worthOwn').innerHTML = own.map(([label, v], i) => `<div><span><span class="swatch cat-${i}"></span>${esc(label)}</span><b class="figure">${esc(moneyRound(v))}</b><small>${esc(pct(v / (w.assetsPaise || 1)))}</small></div>`).join('') || empty('Nothing yet.');
+  $('#worthOweTotal').textContent = moneyRound(w.owedPaise);
+  const owe = [['Credit cards', w.owed.cards], ['Loans', w.owed.loans]];
+  $('#worthOwe').innerHTML = owe.map(([label, v]) => `<div><span><span class="swatch owe"></span>${esc(label)}</span><b class="figure">${esc(moneyRound(v))}</b><small>${w.assetsPaise ? esc(pct(v / w.assetsPaise)) : ''}</small></div>`).join('');
+
+  // Each month's last snapshot, then this month live.
+  const months = [...history.slice(-11).map((h) => ({ month: h.date.slice(0, 7), paise: h.totalPaise })), { month: istMonth(), paise: w.totalPaise, live: true }];
+  // Scale across the range (floor at 25%) so month-to-month change shows; plain 0-based when any month is negative.
+  const values = months.map((m) => m.paise);
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  const heightOf = (v) => (low > 0 && high > low ? 25 + (75 * (v - low)) / (high - low) : Math.max(2, (Math.abs(v) / (Math.max(...values.map(Math.abs)) || 1)) * 100));
+  $('#worthHistory').innerHTML = months.map((m, i) => `<button type="button" class="worth-month${m.live ? ' live' : ''}${m.paise < 0 ? ' negative' : ''}" data-worth="${i}"><span class="worth-bar"><i data-grow data-dim="height" data-delay="${150 + i * 40}" data-pct="${heightOf(m.paise).toFixed(2)}"></i></span><em>${esc(monthShort(m.month))}</em></button>`).join('');
+  grow($('#worthHistory'), animateNext);
+  const readout = (m) => { $('#worthReadout').innerHTML = `${esc(m.live ? 'Now' : new Date(`${m.month}-15T12:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: IST, month: 'long', year: 'numeric' }))} · <b>${esc(m.paise < 0 ? `−${moneyRound(-m.paise)}` : moneyRound(m.paise))}</b>`; };
+  readout(months.at(-1));
+  $('#worthHistory').onpointerover = (event) => { const b = event.target.closest('[data-worth]'); if (b) readout(months[Number(b.dataset.worth)]); };
+  $('#worthHistory').onpointerleave = () => readout(months.at(-1));
+
+  const notes = [];
+  if (w.missing.length) notes.push(`Not counted yet: ${w.missing.join(', ')} (no balance known).`);
+  if (!data.ppf) notes.push('Add your PPF below to include it.');
+  if (!(data.loans ?? []).length) notes.push('Add your loan under My loans to count what you owe on it.');
+  if (history.length < 1) notes.push('Kosh saves a snapshot every night, so the monthly bars fill in from here.');
+  $('#worthNote').textContent = notes.join(' ');
+}
+
+// --- Card bills ---------------------------------------------------------------------------------
+// From each card's monthly statement email: what's due, by when, and what's been paid since.
+const daysFromToday = (ymd) => Math.round((Date.parse(`${ymd}T00:00:00Z`) - Date.parse(`${istDay(new Date())}T00:00:00Z`)) / 864e5);
+const logoTile = (bank, cls = 'bank-icon') => {
+  const key = issuerTint(bank);
+  return LOGOS[key] ? `<span class="${cls} logo"><img src="${LOGOS[key]}" alt="" /></span>` : `<span class="${cls} tint-${key}">${esc(bank[0])}</span>`;
+};
+
+function renderCardBills(data) {
+  const cards = data.cards ?? [];
+  const withBill = cards.filter((c) => c.statement && Number.isFinite(c.statement.totalDuePaise));
+  if (!withBill.length) { $('#cardBills').innerHTML = ''; return; }
+  const rows = withBill.map((c) => {
+    const st = c.statement;
+    const left = Math.max(0, st.totalDuePaise - (c.paidPaise ?? 0));
+    const days = st.dueDate ? daysFromToday(st.dueDate) : null;
+    const status = left === 0 ? ['positive', st.totalDuePaise ? 'Paid' : 'Nothing due']
+      : days === null ? ['', 'Due date not shown']
+        : days < 0 ? ['warning', `Overdue ${-days} day${days === -1 ? '' : 's'}`]
+          : days === 0 ? ['warning', 'Due today'] : ['', `Due in ${days} day${days === 1 ? '' : 's'}`];
+    const facts = [`${st.month ?? 'Statement'} bill ${moneyRound(st.totalDuePaise)}`];
+    if (st.dueDate) facts.push(`due ${ymdDate(st.dueDate)}`);
+    if (left && st.minimumDuePaise) facts.push(`min ${moneyRound(st.minimumDuePaise)}`);
+    if (c.paidPaise) facts.push(`paid ${moneyRound(c.paidPaise)}`);
+    return `<div class="bill-row">${logoTile(c.issuer)}<span class="account-name"><b>${esc(c.issuer.replace(/\s*Card$/i, ''))} card${c.cards?.length ? ` ••${esc(c.cards.join(' ••'))}` : ''}</b><small>${esc(facts.join(' · '))}</small></span><span class="bill-amount"><strong class="figure">${left ? esc(money(left)) : '✓'}</strong><span class="status ${status[0]}">${esc(status[1])}</span></span></div>`;
+  });
+  const missing = cards.filter((c) => !withBill.includes(c)).map((c) => c.issuer.replace(/\s*Card$/i, ''));
+  $('#cardBills').innerHTML = `<p class="eyebrow">Bills</p>${rows.join('')}${missing.length ? `<p class="fine-print">${esc(missing.join(', '))}: the bill shows once a statement email for it reaches Kosh.</p>` : ''}`;
+}
+
+// --- Loans --------------------------------------------------------------------------------------
+const KIND_LABEL = { personal: 'personal loan', home: 'home loan', car: 'car loan', education: 'education loan', other: 'loan' };
+const ordinal = (n) => `${n}${[, 'st', 'nd', 'rd'][n % 100 >> 3 ^ 1 && n % 10] || 'th'}`;
+
+function renderLoans(data) {
+  const loans = data.loans ?? [];
+  if (!loans.length) {
+    $('#loanList').innerHTML = empty('Add your loan with its outstanding principal, rate, EMI and EMI day (all on the loan statement). Kosh keeps it current from your EMI debits.');
+    return;
+  }
+  $('#loanList').innerHTML = loans.map((l) => {
+    const chips = l.closed ? [['Status', 'Paid off']] : [
+      ['Next EMI', l.nextEmiOn ? ymdDate(l.nextEmiOn) : '—'],
+      ['EMIs left', l.emisLeft === null ? '—' : String(l.emisLeft)],
+      ['Last EMI', l.lastEmiOn ? new Date(`${l.lastEmiOn}T12:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: IST, month: 'short', year: 'numeric' }) : '—'],
+      ['Interest to go', l.interestLeftPaise === null ? '—' : moneyRound(l.interestLeftPaise)]
+    ];
+    const recent = l.recent.map((p) => `<div class="diff-row"><span>${esc(dayLabel(p.date))}</span><span title="Principal + interest">${esc(moneyRound(p.principalPaise))} + ${esc(moneyRound(p.interestPaise))} interest</span><strong class="${p.seen ? 'positive' : 'muted'}" title="${p.seen ? 'Debit SMS seen' : 'No matching debit SMS yet; counted as paid'}">${p.seen ? '✓ seen' : 'not seen'}</strong></div>`).join('');
+    return `<article class="loan">
+      <div class="loan-head">${logoTile(l.lender)}<span class="account-name"><b>${esc(l.lender)} ${esc(KIND_LABEL[l.kind] ?? 'loan')}</b><small>${esc(`${l.ratePct}% · EMI ${money(l.emiPaise)} on the ${ordinal(l.emiDay)}`)}</small></span><span class="loan-owed"><small>Outstanding</small><strong class="figure">${esc(moneyRound(l.outstandingPaise))}</strong></span></div>
+      <div class="loan-chips">${chips.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>
+      ${recent ? `<div class="loan-recent">${recent}</div>` : ''}
+      ${l.warning ? `<p class="warning">${esc(l.warning)}</p>` : ''}
+      <p class="fine-print">Since ${esc(fullDay(l.asOf))}: ${esc(String(l.paidSinceAsOf.count))} EMI${l.paidSinceAsOf.count === 1 ? '' : 's'}, ${esc(moneyRound(l.paidSinceAsOf.interestPaise))} interest and ${esc(moneyRound(l.paidSinceAsOf.principalPaise))} principal. <button type="button" class="link-button" data-loan-edit="${esc(l.id)}">Edit</button> · <button type="button" class="link-button" data-loan-remove="${esc(l.id)}">Remove</button></p>
+    </article>`;
+  }).join('');
+  rise($('#loanList'), animateNext);
+}
+
+// --- PPF ----------------------------------------------------------------------------------------
+function renderPpf(data) {
+  const p = data.ppf;
+  $('#ppfAddDeposit').hidden = !p;
+  $('#ppfSetup').textContent = p ? 'Edit' : 'Set up PPF';
+  if (!p) {
+    $('#ppfValue').textContent = 'Not set up yet';
+    ['#ppfTrend', '#ppfStats', '#ppfRoom', '#ppfDeposits'].forEach((sel) => { $(sel).innerHTML = ''; });
+    $('#ppfNote').textContent = 'Set up your PPF with its balance on 31 March from HDFC NetBanking. After that, deposits from bank SMS that mention PPF are added by themselves.';
+    return;
+  }
+  countTo($('#ppfValue'), p.balancePaise, moneyRound);
+  const trend = $('#ppfTrend');
+  trend.className = `trend ${p.accruedPaise ? 'positive' : ''}`;
+  trend.innerHTML = p.accruedPaise ? `<b>+${esc(moneyRound(p.accruedPaise))}</b> <span>interest so far this year, credited 31 Mar</span>` : '<span>Interest builds from the end of this month</span>';
+  const chips = [[`Deposited FY ${p.fy}`, moneyRound(p.depositedThisFyPaise)], ['Rate', `${p.ratePct}%`]];
+  if (p.maturesOn) chips.push(['Matures', fullDay(p.maturesOn)]);
+  $('#ppfStats').innerHTML = chips.map(([label, v]) => `<div><span>${esc(label)}</span><strong>${esc(v)}</strong></div>`).join('');
+  const used = Math.min(100, (p.depositedThisFyPaise / 15000000) * 100);
+  $('#ppfRoom').innerHTML = `<div class="room-line"><span>${p.roomLeftPaise ? `${esc(moneyRound(p.roomLeftPaise))} more can go in this year` : 'This year’s ₹1.5 lakh is in'}</span><span>of ₹1,50,000</span></div><div class="limit-bar room"><span data-grow data-pct="${used.toFixed(2)}" data-delay="250"></span></div>`;
+  grow($('#ppfRoom'), animateNext);
+  $('#ppfDeposits').innerHTML = p.deposits.length
+    ? `<div class="subhead"><h3>Deposits this year</h3></div>${p.deposits.map((d) => `<div class="diff-row"><span>${esc(dayLabel(d.date))}</span><span>${d.source === 'sms' ? 'From bank SMS' : 'Added by you'}${d.source === 'manual' ? ` · <button type="button" class="link-button" data-ppf-deposit-remove="${esc(d.id)}">remove</button>` : ''}</span><strong>${esc(moneyRound(d.paise))}</strong></div>`).join('')}`
+    : '';
+  const years = p.years.length ? ` Interest credited since then: ${p.years.map((y) => `FY ${y.fy} ${moneyRound(y.interestPaise)}`).join(', ')} (worked out by Kosh).` : '';
+  $('#ppfNote').textContent = `From your balance on ${fullDay(p.balanceOn)}, plus deposits since.${years} Interest is an estimate: monthly on the lowest balance between the 5th and the month's end, at ${p.ratePct}%.`;
+}
+
 function render(data) {
   lastData = data;
   $('#ask').hidden = !data.categories?.ai;
@@ -1108,6 +1257,10 @@ function render(data) {
   renderActivity(data);
   renderWatch(data);
   renderEpf(data);
+  renderPpf(data);
+  renderLoans(data);
+  renderCardBills(data);
+  renderNetWorth();
   renderStatements(data);
   $('#appView').classList.remove('is-loading');
   animateNext = false;
@@ -1256,6 +1409,105 @@ document.querySelectorAll('[data-open]').forEach((button) => button.addEventList
   dialog.showModal();
 }));
 document.querySelectorAll('dialog [data-close]').forEach((button) => button.addEventListener('click', () => button.closest('dialog').close()));
+
+// --- PPF and loan forms -------------------------------------------------------------------------
+const toPaise = (value) => Math.round(Number(value) * 100);
+const fromPaise = (paise) => String(paise / 100);
+async function saveWealth({ button, error, body, busy = 'Saving…' }) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = busy;
+  error.textContent = '';
+  try {
+    const result = await postDashboard(body);
+    button.closest('dialog').close();
+    if (!result) return;
+    toast(result.message);
+    await load({ quiet: true });
+  } catch (err) {
+    error.textContent = err.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+// The latest 31 March that has passed: the balance HDFC shows on the PPF passbook's year-end line.
+const lastMarch31 = () => {
+  const today = istDay(new Date());
+  const year = Number(today.slice(0, 4));
+  return today >= `${year}-04-01` ? `${year}-03-31` : `${year - 1}-03-31`;
+};
+$('#ppfSetup').addEventListener('click', () => {
+  const p = lastData?.ppf;
+  $('#ppfYear').value = (p?.balanceOn ?? lastMarch31()).slice(0, 4);
+  $('#ppfBalance').value = p ? fromPaise(p.balanceOnPaise) : '';
+  $('#ppfOpened').value = p?.openedOn ?? '';
+  $('#ppfRate').value = p?.ratePct ?? 7.1;
+  $('#ppfRemove').hidden = !p;
+});
+$('#ppfForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  saveWealth({ button: $('#ppfSubmit'), error: $('#ppfError'), body: { action: 'ppf', balancePaise: toPaise($('#ppfBalance').value), balanceOn: `${$('#ppfYear').value}-03-31`, openedOn: $('#ppfOpened').value || null, ratePct: Number($('#ppfRate').value) } });
+});
+$('#ppfRemove').addEventListener('click', () => {
+  if (!confirm('Remove your PPF from Kosh? Deposits you added by hand go too.')) return;
+  saveWealth({ button: $('#ppfRemove'), error: $('#ppfError'), body: { action: 'ppf-remove' }, busy: 'Removing…' });
+});
+$('#ppfAddDeposit').addEventListener('click', () => { $('#ppfDepositDate').value = istDay(new Date()); });
+$('#ppfDepositForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  saveWealth({ button: $('#ppfDepositSubmit'), error: $('#ppfDepositError'), body: { action: 'ppf-deposit', date: $('#ppfDepositDate').value, paise: toPaise($('#ppfDepositAmount').value) } });
+});
+$('#ppfDeposits').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-ppf-deposit-remove]');
+  if (!button) return;
+  button.disabled = true;
+  try {
+    const result = await postDashboard({ action: 'ppf-deposit-remove', id: button.dataset.ppfDepositRemove });
+    if (result) { toast(result.message); await load({ quiet: true }); }
+  } catch (err) { toast(err.message); button.disabled = false; }
+});
+
+const fillLoan = (loan) => {
+  $('#loanTitle').textContent = loan ? 'Update loan' : 'Add a loan';
+  $('#loanId').value = loan?.id ?? '';
+  $('#loanLender').value = loan?.lender ?? 'ICICI';
+  $('#loanKind').value = loan?.kind ?? 'personal';
+  // Editing corrects what was entered, so the EMIs since then are still worked out.
+  $('#loanOutstanding').value = loan ? fromPaise(loan.asOfOutstandingPaise) : '';
+  $('#loanAsOf').value = loan?.asOf ?? '';
+  $('#loanRate').value = loan?.ratePct ?? '';
+  $('#loanEmi').value = loan ? fromPaise(loan.emiPaise) : '';
+  $('#loanDay').value = loan?.emiDay ?? '';
+};
+document.querySelector('[data-open="loanDialog"]').addEventListener('click', () => fillLoan(null));
+$('#loanList').addEventListener('click', async (event) => {
+  const edit = event.target.closest('[data-loan-edit]');
+  if (edit) {
+    const dialog = $('#loanDialog');
+    dialog.querySelector('form').reset();
+    $('#loanError').textContent = '';
+    fillLoan((lastData?.loans ?? []).find((l) => l.id === edit.dataset.loanEdit));
+    dialog.showModal();
+    return;
+  }
+  const remove = event.target.closest('[data-loan-remove]');
+  if (!remove || !confirm('Remove this loan from Kosh?')) return;
+  remove.disabled = true;
+  try {
+    const result = await postDashboard({ action: 'loan-remove', id: remove.dataset.loanRemove });
+    if (result) { toast(result.message); await load({ quiet: true }); }
+  } catch (err) { toast(err.message); remove.disabled = false; }
+});
+$('#loanForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  saveWealth({
+    button: $('#loanSubmit'),
+    error: $('#loanError'),
+    body: { action: 'loan', id: $('#loanId').value || undefined, lender: $('#loanLender').value.trim(), kind: $('#loanKind').value, outstandingPaise: toPaise($('#loanOutstanding').value), asOf: $('#loanAsOf').value, ratePct: Number($('#loanRate').value), emiPaise: toPaise($('#loanEmi').value), emiDay: Number($('#loanDay').value) }
+  });
+});
 
 const MAX_CAS_BYTES = 3 * 1024 * 1024;
 const readAsBase64 = (file) => new Promise((resolve, reject) => {

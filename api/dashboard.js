@@ -4,6 +4,7 @@ import { isAuthenticated } from '../lib/auth.js';
 import { CATEGORY_IDS, setOverride } from '../lib/categories.js';
 import { EPF_KEY, epfReply, ingestEpf, removeEpf } from '../lib/epf.js';
 import { guessPendingCategories, loadSummary } from '../lib/statements.js';
+import { addPpfDeposit, removeLoan, removePpf, removePpfDeposit, setLoan, setPpf } from '../lib/wealth.js';
 
 // GET   everything the dashboard shows
 // POST  { merchant, category }  file every payment to this merchant (past and future) under a category;
@@ -15,6 +16,9 @@ import { guessPendingCategories, loadSummary } from '../lib/statements.js';
 //       { action: "unhide" }    show everything hidden again
 //       { action: "epf", text } save EPF balances pasted from the EPFO WhatsApp bot (lib/epf.js)
 //       { action: "epf-remove", key }  forget one PF account
+//       { action: "ppf", balancePaise, balanceOn, openedOn, ratePct }  set up PPF (lib/wealth.js)
+//       { action: "ppf-deposit", date, paise } / { action: "ppf-deposit-remove", id } / { action: "ppf-remove" }
+//       { action: "loan", id?, lender, kind, outstandingPaise, asOf, ratePct, emiPaise, emiDay } / { action: "loan-remove", id }
 
 async function post(request, response) {
   if (!String(request.headers['content-type'] ?? '').includes('application/json')) return response.status(415).json({ error: 'Send JSON.' });
@@ -39,6 +43,11 @@ async function post(request, response) {
     if (!EPF_KEY.test(String(body.key ?? ''))) return response.status(400).json({ error: 'Say which PF account.' });
     await removeEpf(body.key);
     return response.status(200).json({ ok: true });
+  }
+  const wealth = { ppf: setPpf, 'ppf-deposit': addPpfDeposit, 'ppf-deposit-remove': (b) => removePpfDeposit(b.id), 'ppf-remove': removePpf, loan: setLoan, 'loan-remove': (b) => removeLoan(b.id) }[body.action];
+  if (wealth) {
+    const result = await wealth(body);
+    return response.status(result.error ? 400 : 200).json(result);
   }
   if (body.action === 'ask') {
     const answer = await ask(body.question);

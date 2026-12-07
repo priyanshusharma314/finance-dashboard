@@ -28,13 +28,16 @@
         <span class="rail-mark" title="Kosh">₹</span>
         <div class="nav-links">
           <button class="nav-link active" data-target="top" title="Overview"><span aria-hidden="true">⌂</span><em>Overview</em></button>
+          <button class="nav-link" data-target="networth" title="Net worth"><span aria-hidden="true">◇</span><em>Net worth</em></button>
           <button class="nav-link" data-target="spending" title="Spending"><span aria-hidden="true">▥</span><em>Spending</em></button>
           <button class="nav-link" data-target="categories" title="Categories"><span aria-hidden="true">◑</span><em>Categories</em></button>
           <button class="nav-link" data-target="accounts" title="Cards &amp; accounts"><span aria-hidden="true">▭</span><em>Cards</em></button>
+          <button class="nav-link" data-target="loans" title="Loans"><span aria-hidden="true">⊖</span><em>Loans</em></button>
           <button class="nav-link" data-target="watch" title="Subscriptions &amp; alerts"><span aria-hidden="true">↺</span><em>Subscriptions</em></button>
           <button class="nav-link" data-target="activity" title="Transactions"><span aria-hidden="true">⇅</span><em>Activity</em></button>
           <button class="nav-link" data-target="investments" title="Investments: holdings, fund scan, tax"><span aria-hidden="true">◔</span><em>Investments</em></button>
           <button class="nav-link" data-target="epf" title="EPF"><span aria-hidden="true">◫</span><em>EPF</em></button>
+          <button class="nav-link" data-target="ppf" title="PPF"><span aria-hidden="true">⊕</span><em>PPF</em></button>
           <button class="nav-link" data-target="statements" title="Statements"><span aria-hidden="true">≡</span><em>Statements</em></button>
         </div>
         <button class="nav-link rail-bottom" data-action="logout" title="Sign out"><span aria-hidden="true">⏻</span><em>Sign out</em></button>
@@ -89,6 +92,23 @@
                 <article class="stat"><p>Spent today</p><h3 class="figure skel-text" id="todayValue">—</h3><small id="todayNote"></small></article>
                 <article class="stat"><p>Biggest expense</p><h3 class="figure skel-text" id="biggestValue">—</h3><small id="biggestNote"></small></article>
               </div>
+            </section>
+
+            <section class="panel networth-panel is-loading" id="networth">
+              <div class="panel-head">
+                <div>
+                  <p class="eyebrow">Net worth · what you own minus what you owe</p>
+                  <h2 class="big-figure figure skel-text" id="worthValue">—</h2>
+                  <p class="trend" id="worthTrend"></p>
+                </div>
+              </div>
+              <div class="worth-split">
+                <div><h4>You own <b class="figure" id="worthOwnTotal"></b></h4><div class="allocation" id="worthBar"></div><div class="worth-rows" id="worthOwn"></div></div>
+                <div><h4>You owe <b class="figure" id="worthOweTotal"></b></h4><div class="worth-rows" id="worthOwe"></div></div>
+              </div>
+              <div class="subhead"><h3>By month</h3><p class="readout" id="worthReadout"></p></div>
+              <div class="worth-history" id="worthHistory"></div>
+              <p class="fine-print" id="worthNote"></p>
             </section>
 
             <section class="panel flow" id="spending">
@@ -223,6 +243,24 @@
               <p class="fine-print" id="epfNote"></p>
             </section>
 
+            <section class="panel ppf-panel" id="ppf">
+              <div class="panel-head">
+                <div>
+                  <p class="eyebrow">PPF · public provident fund</p>
+                  <h2 class="big-figure figure" id="ppfValue">—</h2>
+                  <p class="trend" id="ppfTrend"></p>
+                </div>
+                <div class="panel-actions">
+                  <button class="button secondary" data-open="ppfDepositDialog" id="ppfAddDeposit" hidden>+ Add deposit</button>
+                  <button class="button secondary" data-open="ppfDialog" id="ppfSetup">Set up PPF</button>
+                </div>
+              </div>
+              <div class="portfolio-stats" id="ppfStats"></div>
+              <div id="ppfRoom"></div>
+              <div id="ppfDeposits"></div>
+              <p class="fine-print" id="ppfNote"></p>
+            </section>
+
 
             <section class="panel statements-panel" id="statements">
               <div class="panel-head"><div><p class="eyebrow">Reconciliation · SMS vs bank statements</p><h2>Statement check</h2></div></div>
@@ -236,8 +274,13 @@
               <div class="panel-head"><div><p class="eyebrow">Credit cards</p><h2>My cards</h2></div></div>
               <div class="card-stack" id="cardStack"><div class="skel skel-card"></div><div class="skel skel-strip"></div></div>
               <p class="fine-print" id="cardNote"></p>
+              <div class="card-bills" id="cardBills"></div>
               <div class="panel-head accounts-head"><div><p class="eyebrow">Bank accounts</p><h2>My accounts</h2></div></div>
               <div id="accountsList"><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
+            </section>
+            <section class="panel loans-panel" id="loans">
+              <div class="panel-head"><div><p class="eyebrow">Loans</p><h2>My loans</h2></div><button class="button secondary" data-open="loanDialog">+ Add loan</button></div>
+              <div id="loanList"></div>
             </section>
             <section class="panel watch-panel" id="watch">
               <div class="panel-head"><div><p class="eyebrow">Repeating payments · alerts</p><h2>Subscriptions</h2></div><p class="watch-total" id="watchTotal"></p></div>
@@ -282,6 +325,74 @@
           <button type="submit" class="button primary" id="epfSubmit">Save</button>
         </div>
         <p class="fine-print">Only the amounts, the contribution date and the last 4 digits of each Member ID are saved (a forwarded passbook adds your employer's name and monthly contributions). Your UAN, name and date of birth aren't.</p>
+      </form>
+    </dialog>
+
+    <dialog id="ppfDialog">
+      <form class="modal" id="ppfForm">
+        <p class="eyebrow">PPF</p>
+        <h2>Set up your PPF</h2>
+        <p class="modal-copy">In HDFC NetBanking, open your PPF account's statement and find the <b>balance on 31 March</b> (the day interest is credited). Kosh adds your deposits after that date (bank SMS that mention PPF, or ones you add here) and works out this year's interest.</p>
+        <div class="field-row">
+          <label class="field-label">Balance on 31 March (₹)<input type="number" id="ppfBalance" min="0" step="0.01" inputmode="decimal" required /></label>
+          <label class="field-label">Of year<input type="number" id="ppfYear" min="1990" max="2100" step="1" required /></label>
+        </div>
+        <div class="field-row">
+          <label class="field-label">Account opened<input type="month" id="ppfOpened" /></label>
+          <label class="field-label">Interest rate (%)<input type="number" id="ppfRate" min="0.1" max="20" step="0.01" inputmode="decimal" /></label>
+        </div>
+        <p class="login-error" id="ppfError" role="alert"></p>
+        <div class="modal-actions">
+          <button type="button" class="button secondary" id="ppfRemove" hidden>Remove PPF</button>
+          <button type="button" class="button secondary" data-close>Cancel</button>
+          <button type="submit" class="button primary" id="ppfSubmit">Save</button>
+        </div>
+        <p class="fine-print">Only these figures and your deposits' dates and amounts are saved, not your account number. The rate is set by the government each quarter; change it here when it does.</p>
+      </form>
+    </dialog>
+
+    <dialog id="ppfDepositDialog">
+      <form class="modal" id="ppfDepositForm">
+        <p class="eyebrow">PPF</p>
+        <h2>Add a deposit</h2>
+        <p class="modal-copy">For deposits Kosh didn't see as an SMS (for example from before Kosh started reading your SMS). A deposit by the 5th earns interest for that month.</p>
+        <div class="field-row">
+          <label class="field-label">Date<input type="date" id="ppfDepositDate" required /></label>
+          <label class="field-label">Amount (₹)<input type="number" id="ppfDepositAmount" min="1" max="150000" step="0.01" inputmode="decimal" required /></label>
+        </div>
+        <p class="login-error" id="ppfDepositError" role="alert"></p>
+        <div class="modal-actions">
+          <button type="button" class="button secondary" data-close>Cancel</button>
+          <button type="submit" class="button primary" id="ppfDepositSubmit">Add</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="loanDialog">
+      <form class="modal" id="loanForm">
+        <p class="eyebrow">Loan</p>
+        <h2 id="loanTitle">Add a loan</h2>
+        <p class="modal-copy">From your loan statement or the lender's app: what you still owe (<b>principal outstanding</b>) and the date it's as on, the interest rate, the EMI and the day it's debited. Kosh then splits each EMI into interest and principal and ticks it off when its debit SMS arrives.</p>
+        <input type="hidden" id="loanId" />
+        <div class="field-row">
+          <label class="field-label">Lender<input type="text" id="loanLender" maxlength="40" required /></label>
+          <label class="field-label">Type<select id="loanKind"><option value="personal">Personal</option><option value="home">Home</option><option value="car">Car</option><option value="education">Education</option><option value="other">Other</option></select></label>
+        </div>
+        <div class="field-row">
+          <label class="field-label">Principal outstanding (₹)<input type="number" id="loanOutstanding" min="1" step="0.01" inputmode="decimal" required /></label>
+          <label class="field-label">As on<input type="date" id="loanAsOf" required /></label>
+        </div>
+        <div class="field-row three">
+          <label class="field-label">Rate (% a year)<input type="number" id="loanRate" min="0.1" max="60" step="0.01" inputmode="decimal" required /></label>
+          <label class="field-label">EMI (₹)<input type="number" id="loanEmi" min="1" step="0.01" inputmode="decimal" required /></label>
+          <label class="field-label">EMI day<input type="number" id="loanDay" min="1" max="31" step="1" required /></label>
+        </div>
+        <p class="login-error" id="loanError" role="alert"></p>
+        <div class="modal-actions">
+          <button type="button" class="button secondary" data-close>Cancel</button>
+          <button type="submit" class="button primary" id="loanSubmit">Save</button>
+        </div>
+        <p class="fine-print">Only these figures are saved, not your loan account number.</p>
       </form>
     </dialog>
 

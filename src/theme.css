@@ -730,12 +730,73 @@ button.cat-tag:active { transform: scale(.94); }
 .explain.fold[open] > summary { margin-bottom: 8px; }
 .tax-elss strong { display: block; font-size: 17px; font-weight: 500; margin-top: 6px; }
 
+/* Forms: side-by-side fields */
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.field-row.three { grid-template-columns: 1fr 1fr 1fr; }
+.field-label select {
+  width: 100%; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line); appearance: none;
+  background: var(--bg); color: var(--text); font: 500 15px 'Satoshi', sans-serif; cursor: pointer;
+}
+.field-label select:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 4px var(--accent-soft); }
+
+/* Net worth */
+.worth-split { display: grid; grid-template-columns: 1.4fr 1fr; gap: 28px; margin-top: 18px; }
+.worth-split h4 { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; color: var(--faint); font: 500 10.5px/1.3 var(--label); letter-spacing: .12em; text-transform: uppercase; }
+.worth-split h4 b { color: var(--text); font: 500 17px var(--display); letter-spacing: -.01em; text-transform: none; }
+.worth-rows > div { display: grid; grid-template-columns: minmax(0, 1fr) auto 52px; align-items: baseline; gap: 10px; padding: 7px 0; font-size: 13px; border-bottom: 1px solid var(--line-soft); }
+.worth-rows > div:last-child { border-bottom: 0; }
+.worth-rows span { color: var(--muted); }
+.worth-rows .swatch { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 8px; }
+.worth-rows .swatch.owe { background: var(--warn); opacity: .75; }
+.worth-rows b { font: 500 14px var(--display); font-variant-numeric: lining-nums tabular-nums; }
+.worth-rows small { color: var(--faint); font-size: 11.5px; text-align: right; }
+.readout { color: var(--muted); font-size: 12.5px; }
+.readout b { color: var(--text); font-weight: 500; }
+.worth-history { display: flex; gap: 6px; align-items: flex-end; height: 120px; }
+.worth-month { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; gap: 6px; background: none; border: 0; padding: 0; cursor: default; color: var(--faint); }
+.worth-bar { flex: 1; display: flex; align-items: flex-end; }
+.worth-bar i { display: block; width: 100%; border-radius: 6px 6px 3px 3px; background: linear-gradient(180deg, rgba(220, 190, 130, .55), rgba(220, 190, 130, .18)); transition: height 1s var(--ease), background .2s; }
+.worth-month.live .worth-bar i { background: linear-gradient(180deg, var(--gold), rgba(220, 190, 130, .35)); }
+.worth-month.negative .worth-bar i { background: var(--warn-soft); }
+.worth-month:hover .worth-bar i { background: var(--gold); }
+.worth-month em { font: 500 10px var(--label); font-style: normal; letter-spacing: .06em; text-transform: uppercase; text-align: center; }
+
+/* Card bills */
+.card-bills:empty { display: none; }
+.card-bills { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line-soft); }
+.card-bills .eyebrow { margin-bottom: 6px; }
+.bill-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; }
+.bill-row + .bill-row { box-shadow: 0 -1px 0 var(--line-soft); }
+.bill-amount { display: grid; justify-items: end; gap: 5px; }
+.bill-amount strong { font: 500 15px var(--display); font-variant-numeric: lining-nums tabular-nums; }
+
+/* Loans */
+.loan + .loan { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line-soft); }
+.loan-head { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.loan-head .account-name small, .bill-row .account-name small { white-space: normal; }
+.loan-owed { display: grid; justify-items: end; gap: 2px; }
+.loan-owed small { color: var(--faint); font: 500 9.5px var(--label); letter-spacing: .1em; text-transform: uppercase; }
+.loan-owed strong { font: 500 20px var(--display); font-variant-numeric: lining-nums tabular-nums; letter-spacing: -.02em; }
+.loan-chips { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0 6px; }
+.loan-chips > div { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; display: grid; gap: 3px; }
+.loan-chips span { color: var(--faint); font: 500 9.5px var(--label); letter-spacing: .1em; text-transform: uppercase; }
+.loan-chips b { font: 500 15px var(--display); font-variant-numeric: lining-nums tabular-nums; }
+.loan-recent .diff-row { grid-template-columns: 56px minmax(0, 1fr) auto; }
+.loan-recent .diff-row:last-child { border-bottom: 0; }
+.loan p.warning { font-size: 12.5px; margin-top: 8px; }
+
+/* PPF */
+.room-line { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 12.5px; }
+.room-line span:last-child { color: var(--faint); }
+.limit-bar.room { background: var(--panel-2); border: 1px solid var(--line-soft); height: 8px; }
+.ppf-panel .diff-row:last-child { border-bottom: 0; }
+
 @media (max-width: 960px) {
   .layout, .main-col, .side-col { display: contents; }
   .content { display: flex; flex-direction: column; gap: 16px; }
   .topbar { margin-bottom: 0; }
-  #top { order: 1; } #accounts { order: 2; } #watch { order: 3; } #spending { order: 4; } #categories { order: 5; } .two-up { order: 6; }
-  #activity { order: 7; } #investments { order: 8; } #epf { order: 9; } #statements { order: 10; }
+  #top { order: 1; } #networth { order: 2; } #accounts { order: 3; } #loans { order: 4; } #watch { order: 5; } #spending { order: 6; } #categories { order: 7; }
+  .two-up { order: 8; } #activity { order: 9; } #investments { order: 10; } #epf { order: 11; } #ppf { order: 12; } #statements { order: 13; }
 }
 @media (max-width: 700px) {
   .rail { display: none; }
@@ -761,6 +822,10 @@ button.cat-tag:active { transform: scale(.94); }
   .stat h3 { font-size: 26px; }
   .panel-head h2 { font-size: 24px; }
   .stmt-group { grid-template-columns: 1fr; gap: 8px; }
+  .worth-split { grid-template-columns: 1fr; gap: 18px; }
+  .worth-history { height: 96px; gap: 6px; }
+  .worth-month:nth-last-child(n+7) { display: none; }
+  .field-row.three { grid-template-columns: 1fr 1fr; }
   .stmt-group h4 { margin: 0; }
   .statement summary { grid-template-columns: 36px minmax(0, 1fr) auto; padding: 12px; gap: 12px; }
   .statement summary .status { display: none; }

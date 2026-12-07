@@ -1,6 +1,8 @@
 import { loadSummary } from '../lib/statements.js';
 import { currentPortfolio } from '../lib/portfolio.js';
 import { monthlyRecap } from '../lib/recap.js';
+import { netWorthOf } from '../lib/networth.js';
+import { saveNetWorth } from '../lib/wealth.js';
 
 const money = (paise) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(paise / 100);
 const signed = (paise) => `${paise > 0 ? '+' : paise < 0 ? '−' : ''}${money(Math.abs(paise))}`;
@@ -69,6 +71,11 @@ export default async function handler(request, response) {
     const recap = wantRecap ? await monthlyRecap(summary).catch(() => null) : null;
     // A portfolio problem (price source down, etc.) must never stop the spending email.
     const portfolio = await currentPortfolio({ force: true }).catch(() => null);
+    // One net worth snapshot a day, for the monthly trend on the dashboard.
+    try {
+      const worth = netWorthOf(summary, portfolio?.hasHoldings ? portfolio.totals.valuePaise : null);
+      await saveNetWorth({ totalPaise: worth.totalPaise, assetsPaise: worth.assetsPaise, owedPaise: worth.owedPaise, ...worth.assets, ...worth.owed });
+    } catch (error) { console.error('Net worth snapshot failed:', error.message); }
     const html = `<main style="max-width:600px;margin:auto;padding:32px;background:#191918;color:#e6e3db;font-family:Arial"><p style="color:#e7ca57;font:700 12px monospace">KOSH · DAILY DIGEST</p><h1>YOUR MONEY,<br/>IN ONE GLANCE.</h1><section style="border:3px solid #e6e3db;padding:20px"><p>${monthLabel}</p><h2>Spent ${money(totals.spentPaise)}</h2>${totals.cardSpentPaise ? `<p>Bank accounts ${money(totals.bankSpentPaise)} · Credit cards ${money(totals.cardSpentPaise)}</p>` : ''}<p>Credits ${money(totals.receivedPaise)} · ${totals.count} captured transactions</p></section>${alertSection(summary.watch)}${recapSection(recap)}${portfolioSection(portfolio)}${statementSection(statements)}<p style="color:#b9b5ac">Figures come from bank SMS; months covered by a bank statement use the statement. Portfolio values use the latest AMFI NAVs and exchange closing prices.</p></main>`;
     const subject = `Kosh — spent ${money(totals.spentPaise)} this month${portfolio?.hasHoldings ? ` · portfolio ${money(portfolio.totals.valuePaise)}` : ''}`;
     const mail = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: process.env.DIGEST_FROM, to: [process.env.DIGEST_TO], subject, html }) });
