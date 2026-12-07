@@ -416,7 +416,7 @@ small { font-size: 12px; }
 
 /* Portfolio */
 .big-figure { font-size: 40px; margin: 6px 0 8px; }
-#portfolioValue, #scanValue, #epfValue { font-size: clamp(46px, 5.2vw, 66px); letter-spacing: -.045em; line-height: 1; margin: 14px 0 14px; }
+#portfolioValue, #scanValue, #epfValue, #worthValue, #ppfValue { font-size: clamp(46px, 5.2vw, 66px); letter-spacing: -.045em; line-height: 1; margin: 14px 0 14px; }
 .panel-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .sync-line { margin: 0 0 18px; color: var(--faint); font-size: 12px; line-height: 1.6; }
 .sync-line b { color: var(--text); }
@@ -752,14 +752,17 @@ button.cat-tag:active { transform: scale(.94); }
 .worth-rows small { color: var(--faint); font-size: 11.5px; text-align: right; }
 .readout { color: var(--muted); font-size: 12.5px; }
 .readout b { color: var(--text); font-weight: 500; }
-.worth-history { display: flex; gap: 6px; align-items: flex-end; height: 120px; }
-.worth-month { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; gap: 6px; background: none; border: 0; padding: 0; cursor: default; color: var(--faint); }
-.worth-bar { flex: 1; display: flex; align-items: flex-end; }
-.worth-bar i { display: block; width: 100%; border-radius: 6px 6px 3px 3px; background: linear-gradient(180deg, rgba(220, 190, 130, .55), rgba(220, 190, 130, .18)); transition: height 1s var(--ease), background .2s; }
-.worth-month.live .worth-bar i { background: linear-gradient(180deg, var(--gold), rgba(220, 190, 130, .35)); }
-.worth-month.negative .worth-bar i { background: var(--warn-soft); }
-.worth-month:hover .worth-bar i { background: var(--gold); }
-.worth-month em { font: 500 10px var(--label); font-style: normal; letter-spacing: .06em; text-transform: uppercase; text-align: center; }
+.networth-panel { position: relative; overflow: hidden; }
+.networth-panel > :not(.worth-chart) { position: relative; z-index: 1; }
+.worth-chart { position: absolute; top: 0; left: 0; right: 0; height: 190px; pointer-events: none; -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, .25), #000 55%); mask-image: linear-gradient(90deg, rgba(0, 0, 0, .25), #000 55%); }
+.worth-chart:empty { display: none; }
+.worth-chart:empty + .worth-head { min-height: 0; cursor: default; }
+.worth-plot { position: absolute; inset: 0; transition: clip-path 1.3s var(--ease); }
+.worth-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.worth-plot .daily-area { opacity: .7; }
+.worth-dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 4px rgba(214, 183, 122, .18); transition: left .12s ease-out, top .12s ease-out; }
+.worth-head { cursor: crosshair; min-height: 150px; align-items: flex-start; }
+.worth-head .readout { white-space: nowrap; }
 
 /* Card bills */
 .card-bills:empty { display: none; }
@@ -823,8 +826,10 @@ button.cat-tag:active { transform: scale(.94); }
   .panel-head h2 { font-size: 24px; }
   .stmt-group { grid-template-columns: 1fr; gap: 8px; }
   .worth-split { grid-template-columns: 1fr; gap: 18px; }
-  .worth-history { height: 96px; gap: 6px; }
-  .worth-month:nth-last-child(n+7) { display: none; }
+  .worth-chart { top: 96px; height: 110px; -webkit-mask-image: none; mask-image: none; opacity: .8; }
+  .worth-head { min-height: 160px; flex-direction: column; gap: 4px; }
+  .worth-head .readout { align-self: flex-end; margin-top: 6px; }
+  .worth-chart:empty + .worth-head { min-height: 0; }
   .field-row.three { grid-template-columns: 1fr 1fr; }
   .stmt-group h4 { margin: 0; }
   .statement summary { grid-template-columns: 36px minmax(0, 1fr) auto; padding: 12px; gap: 12px; }

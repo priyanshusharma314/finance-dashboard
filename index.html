@@ -95,19 +95,19 @@
             </section>
 
             <section class="panel networth-panel is-loading" id="networth">
-              <div class="panel-head">
+              <div class="worth-chart" id="worthChart" aria-hidden="true"></div>
+              <div class="panel-head worth-head" id="worthHead">
                 <div>
                   <p class="eyebrow">Net worth · what you own minus what you owe</p>
                   <h2 class="big-figure figure skel-text" id="worthValue">—</h2>
                   <p class="trend" id="worthTrend"></p>
                 </div>
+                <p class="readout" id="worthReadout"></p>
               </div>
               <div class="worth-split">
                 <div><h4>You own <b class="figure" id="worthOwnTotal"></b></h4><div class="allocation" id="worthBar"></div><div class="worth-rows" id="worthOwn"></div></div>
                 <div><h4>You owe <b class="figure" id="worthOweTotal"></b></h4><div class="worth-rows" id="worthOwe"></div></div>
               </div>
-              <div class="subhead"><h3>By month</h3><p class="readout" id="worthReadout"></p></div>
-              <div class="worth-history" id="worthHistory"></div>
               <p class="fine-print" id="worthNote"></p>
             </section>
 

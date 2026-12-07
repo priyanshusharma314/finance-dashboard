@@ -1104,27 +1104,69 @@ function renderStatements(data) {
 // Bank + investments + EPF + PPF, less card dues and loans. Investments come from /api/portfolio,
 // which loads after the dashboard, so this draws once both are in (and again on each refresh).
 const worthState = { investments: undefined }; // undefined while loading, null if it failed
-const istMonth = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 7);
-const monthShort = (ym) => new Date(`${ym}-15T12:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: IST, month: 'short' }).slice(0, 3);
+const worthMoney = (v) => (v < 0 ? `−${moneyRound(-v)}` : moneyRound(v));
+const dayMs = (ymd) => Date.parse(`${ymd}T00:00:00Z`);
+
+// Net worth over time as a soft line behind the figure: every nightly snapshot, then today live.
+// The scale is the range of the line (not from zero), so a few percent of change still shows.
+function drawWorthChart(series) {
+  const chart = $('#worthChart');
+  if (series.length < 2) { chart.innerHTML = ''; return []; }
+  const [t0, t1] = [dayMs(series[0].date), dayMs(series.at(-1).date)];
+  const values = series.map((p) => p.paise);
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  const pad = (high - low) * 0.12 || Math.abs(high) * 0.04 || 1;
+  const x = (date) => (t1 > t0 ? ((dayMs(date) - t0) / (t1 - t0)) * 100 : 100);
+  const y = (v) => 38 - ((v - low + pad) / (high - low + 2 * pad)) * 28;
+  const points = series.map((p) => [x(p.date), y(p.paise)]);
+  const line = smoothPath(points);
+  const area = `${line} L100,40 L0,40 Z`;
+  chart.innerHTML = `<div class="worth-plot" data-grow data-clip data-delay="250"><svg viewBox="0 0 100 40" preserveAspectRatio="none"><defs><linearGradient id="worthFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="fill-top"></stop><stop offset="1" class="fill-bottom"></stop></linearGradient></defs><path class="daily-area" d="${area}" fill="url(#worthFill)"></path><path class="daily-line" d="${line}"></path></svg></div><span class="worth-dot"></span>`;
+  grow(chart, animateNext);
+  return points;
+}
 
 function renderNetWorth() {
   const data = lastData;
   if (!data || worthState.investments === undefined) return;
   $('#networth').classList.remove('is-loading');
   const w = netWorthOf(data, worthState.investments);
-  countTo($('#worthValue'), w.totalPaise, (v) => (v < 0 ? `−${moneyRound(-v)}` : moneyRound(v)));
+  countTo($('#worthValue'), w.totalPaise, worthMoney);
 
-  const history = (data.netWorthHistory ?? []).filter((h) => h.date.slice(0, 7) < istMonth());
-  const before = history.at(-1);
+  const today = istDay(new Date());
+  const past = (data.netWorthHistory ?? []).filter((h) => h.date < today).map((h) => ({ date: h.date, paise: h.totalPaise }));
+  const series = [...past, { date: today, paise: w.totalPaise, live: true }];
+  // Change over about a month: the last snapshot at least 30 days old, else the oldest there is.
+  const monthAgo = new Date(dayMs(today) - 30 * 864e5).toISOString().slice(0, 10);
+  const before = [...past].reverse().find((p) => p.date <= monthAgo) ?? past[0];
   const trend = $('#worthTrend');
   if (before) {
-    const change = w.totalPaise - before.totalPaise;
+    const change = w.totalPaise - before.paise;
     trend.className = `trend ${tone(change)}`;
     trend.innerHTML = `<b>${esc(signed(change))}</b> <span>since ${esc(fullDay(before.date))}</span>`;
   } else {
     trend.className = 'trend';
-    trend.textContent = 'Month-by-month change starts with tonight’s snapshot';
+    trend.textContent = 'The graph behind this starts with tonight’s snapshot';
   }
+
+  const points = drawWorthChart(series);
+  const dot = $('#worthChart .worth-dot');
+  const readout = (i) => {
+    const p = series[i];
+    $('#worthReadout').innerHTML = points.length ? `${esc(p.live ? 'Today' : fullDay(p.date))} · <b>${esc(worthMoney(p.paise))}</b>` : '';
+    if (dot) { dot.style.left = `${points[i][0]}%`; dot.style.top = `${(points[i][1] / 40) * 100}%`; }
+  };
+  readout(series.length - 1);
+  const head = $('#worthHead');
+  head.onpointermove = (event) => {
+    if (!points.length) return;
+    const box = $('#worthChart').getBoundingClientRect();
+    const at = ((event.clientX - box.left) / box.width) * 100;
+    let best = 0;
+    points.forEach(([px], i) => { if (Math.abs(px - at) < Math.abs(points[best][0] - at)) best = i; });
+    readout(best);
+  };
+  head.onpointerleave = () => readout(series.length - 1);
 
   const own = [['Bank accounts', w.assets.bank], ['Investments', w.assets.investments], ['EPF', w.assets.epf], ['PPF', w.assets.ppf]].filter(([, v]) => v > 0);
   $('#worthOwnTotal').textContent = moneyRound(w.assetsPaise);
@@ -1135,24 +1177,11 @@ function renderNetWorth() {
   const owe = [['Credit cards', w.owed.cards], ['Loans', w.owed.loans]];
   $('#worthOwe').innerHTML = owe.map(([label, v]) => `<div><span><span class="swatch owe"></span>${esc(label)}</span><b class="figure">${esc(moneyRound(v))}</b><small>${w.assetsPaise ? esc(pct(v / w.assetsPaise)) : ''}</small></div>`).join('');
 
-  // Each month's last snapshot, then this month live.
-  const months = [...history.slice(-11).map((h) => ({ month: h.date.slice(0, 7), paise: h.totalPaise })), { month: istMonth(), paise: w.totalPaise, live: true }];
-  // Scale across the range (floor at 25%) so month-to-month change shows; plain 0-based when any month is negative.
-  const values = months.map((m) => m.paise);
-  const [low, high] = [Math.min(...values), Math.max(...values)];
-  const heightOf = (v) => (low > 0 && high > low ? 25 + (75 * (v - low)) / (high - low) : Math.max(2, (Math.abs(v) / (Math.max(...values.map(Math.abs)) || 1)) * 100));
-  $('#worthHistory').innerHTML = months.map((m, i) => `<button type="button" class="worth-month${m.live ? ' live' : ''}${m.paise < 0 ? ' negative' : ''}" data-worth="${i}"><span class="worth-bar"><i data-grow data-dim="height" data-delay="${150 + i * 40}" data-pct="${heightOf(m.paise).toFixed(2)}"></i></span><em>${esc(monthShort(m.month))}</em></button>`).join('');
-  grow($('#worthHistory'), animateNext);
-  const readout = (m) => { $('#worthReadout').innerHTML = `${esc(m.live ? 'Now' : new Date(`${m.month}-15T12:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: IST, month: 'long', year: 'numeric' }))} · <b>${esc(m.paise < 0 ? `−${moneyRound(-m.paise)}` : moneyRound(m.paise))}</b>`; };
-  readout(months.at(-1));
-  $('#worthHistory').onpointerover = (event) => { const b = event.target.closest('[data-worth]'); if (b) readout(months[Number(b.dataset.worth)]); };
-  $('#worthHistory').onpointerleave = () => readout(months.at(-1));
-
   const notes = [];
   if (w.missing.length) notes.push(`Not counted yet: ${w.missing.join(', ')} (no balance known).`);
   if (!data.ppf) notes.push('Add your PPF below to include it.');
   if (!(data.loans ?? []).length) notes.push('Add your loan under My loans to count what you owe on it.');
-  if (history.length < 1) notes.push('Kosh saves a snapshot every night, so the monthly bars fill in from here.');
+  if (past.length < 1) notes.push('Kosh saves a snapshot every night, so the line behind the figure fills in from here.');
   $('#worthNote').textContent = notes.join(' ');
 }
 
