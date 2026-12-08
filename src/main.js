@@ -695,11 +695,29 @@ function intlRow(f) {
   return `<div class="intl-row"><span class="monogram">${esc(houseMark(f))}</span><span class="intl-name"><b>${esc(f.name)}</b><small>${facts.join(' · ')}</small></span><span class="intl-ways">${tags.join('')}</span></div>`;
 }
 
+// What opened or closed in the last week, newest first: the reason to glance at this panel every day.
+const INTL_NEWS_DAYS = 7;
+const INTL_VERB = { opened: 'Opened', closed: 'Closed', changed: 'Changed' };
+function intlNews(d) {
+  const recent = d.funds.filter((f) => f.changedOn && daysFromToday(f.changedOn) >= -INTL_NEWS_DAYS)
+    .sort((a, b) => (a.changedOn < b.changedOn ? 1 : a.changedOn > b.changedOn ? -1 : (a.change === 'opened' ? -1 : 1) - (b.change === 'opened' ? -1 : 1)));
+  if (recent.length) {
+    const shown = recent.slice(0, 4).map((f) => `<p class="${esc(f.change)}"><b>${esc(INTL_VERB[f.change] ?? 'Changed')} ${esc(dayLabel(f.changedOn))}</b><span>${esc(f.name)}</span></p>`).join('');
+    return shown + (recent.length > 4 ? `<p class="quiet">and ${esc(recent.length - 4)} more this week</p>` : '');
+  }
+  if (!d.watchingSince) return '';
+  const young = daysFromToday(d.watchingSince) > -INTL_NEWS_DAYS;
+  return `<p class="quiet">${young ? `Nothing has opened or closed since Kosh started watching on ${esc(dayLabel(d.watchingSince))}.` : 'Nothing has opened or closed in the last 7 days.'}</p>`;
+}
+
 function renderIntl() {
   const d = intlState.data;
   if (!d) return;
   const fold = $('#intlClosedFold');
+  $('#intlChip').hidden = !d.hasData;
   if (!d.hasData) {
+    $('#intlNews').innerHTML = '';
+    $('#intlSplit').innerHTML = '';
     $('#intlTotal').innerHTML = '';
     $('#intlOpen').innerHTML = empty("Couldn't check which funds are open just now. Try Refresh in a while.");
     fold.hidden = true;
@@ -709,12 +727,18 @@ function renderIntl() {
   const open = d.funds.filter((f) => f.lump || f.sip);
   const closed = d.funds.filter((f) => !f.lump && !f.sip);
   $('#intlTotal').innerHTML = `<b class="figure">${esc(open.length)}</b><span>of ${esc(d.total)} open</span>`;
+  const fresh = open.filter((f) => f.change === 'opened' && f.changedOn && daysFromToday(f.changedOn) >= -2).length;
+  $('#intlChipText').textContent = `${open.length} international fund${open.length === 1 ? '' : 's'} open${fresh ? ` · ${fresh} new` : ''}`;
+  $('#intlNews').innerHTML = intlNews(d);
+  $('#intlSplit').innerHTML = open.length ? `<span><b class="figure">${esc(open.filter((f) => f.lump).length)}</b> take a lumpsum</span><span><b class="figure">${esc(open.filter((f) => f.sip).length)}</b> take a SIP</span>` : '';
   $('#intlOpen').innerHTML = open.length ? open.map(intlRow).join('') : empty('No international fund is taking new money right now.');
   fold.hidden = !closed.length;
   $('#intlClosedSummary').textContent = `Closed right now (${closed.length})`;
   $('#intlClosed').innerHTML = closed.map(intlRow).join('');
   $('#intlNote').textContent = `${d.failed ? "Couldn't refresh just now, so this is the last check. " : ''}Last checked ${when(d.checkedAt).replace(/^[TY]/, (c) => c.toLowerCase())}, from Kuvera's public fund data for each fund's direct growth plan. Fund houses stop and restart purchases as their overseas limit fills, sometimes within a day, and apps can differ, so confirm in your app before you invest. “Up to” is the largest single purchase accepted. Overseas ETFs trade on the exchange and aren't listed. This is a status list, not a suggestion to buy.`;
 }
+
+$('#intlChip').addEventListener('click', () => $('#intl').scrollIntoView({ behavior: 'smooth', block: 'start' }));
 
 async function loadIntl() {
   try {

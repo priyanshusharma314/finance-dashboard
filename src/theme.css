@@ -897,6 +897,63 @@ button.cat-tag:active { transform: scale(.94); }
 .tag.warning { color: var(--warn); border-color: rgba(240, 139, 109, .35); }
 
 /* International funds */
+/* The panel is dressed as a gold plaque so it catches the eye every day: a gold rim with a light that
+   travels round it, a warm glow, a foil count and a sheen that crosses now and then. */
+.intl-panel {
+  overflow: hidden;
+  background:
+    radial-gradient(130% 320px at 100% 0, rgba(214, 183, 122, .2), transparent 70%),
+    linear-gradient(180deg, rgba(40, 35, 38, .8), rgba(18, 24, 41, .74) 420px);
+  border-color: transparent;
+  box-shadow: var(--shadow), 0 0 50px -14px rgba(214, 183, 122, .42), inset 0 1px 0 rgba(255, 236, 190, .14);
+}
+.intl-panel::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none;
+  background: linear-gradient(120deg, #c9a765, rgba(214, 183, 122, .28) 22%, #fff1cc 36%, rgba(214, 183, 122, .28) 50%, #c9a765 68%, rgba(214, 183, 122, .28) 84%, #c9a765) 0 0 / 300% 300%;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: intl-rim 9s linear infinite;
+}
+.intl-panel::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 55%; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 240, 205, .1) 45%, rgba(255, 255, 255, .16) 50%, rgba(255, 240, 205, .1) 55%, transparent);
+  transform: translateX(-140%) skewX(-18deg); animation: intl-sheen 7s ease-in-out infinite;
+}
+@keyframes intl-rim { to { background-position: 300% 300%; } }
+@keyframes intl-sheen { 0%, 62% { transform: translateX(-140%) skewX(-18deg); } 100% { transform: translateX(300%) skewX(-18deg); } }
+@keyframes intl-foil { to { background-position: -200% 0; } }
+.intl-panel .eyebrow { color: var(--accent-edge); }
+.intl-panel .eyebrow .spark, .intl-chip .spark { color: var(--gold); }
+.intl-panel .panel-head { margin-bottom: 16px; }
+.intl-panel .watch-total b, #intlSplit b {
+  background: linear-gradient(100deg, #b8955a, #f8e9c2 25%, #d6b77a 50%, #fff6dc 75%, #b8955a) 0 0 / 200% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent; animation: intl-foil 6s linear infinite;
+}
+.intl-panel .watch-total b { font-size: 46px; line-height: .95; letter-spacing: -.04em; }
+.intl-panel .watch-total span { color: var(--accent-edge); opacity: .8; }
+.intl-news { display: grid; gap: 6px; margin-bottom: 14px; }
+.intl-news:empty { display: none; }
+.intl-news p { display: flex; align-items: baseline; gap: 10px; padding: 9px 12px; border-radius: 12px; font-size: 13px; background: linear-gradient(90deg, rgba(214, 183, 122, .2), rgba(214, 183, 122, .05)); border: 1px solid rgba(214, 183, 122, .3); }
+.intl-news b { flex: none; font: 600 10px var(--label); letter-spacing: .08em; text-transform: uppercase; color: var(--accent-edge); }
+.intl-news span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.intl-news p.closed { background: none; border-color: var(--line); }
+.intl-news p.closed b { color: var(--muted); }
+.intl-news p.quiet { background: none; border: 0; padding: 0; color: var(--muted); font-size: 12.5px; }
+.intl-split { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.intl-split:empty { display: none; }
+.intl-split span { flex: 1; display: flex; align-items: baseline; gap: 8px; white-space: nowrap; padding: 9px 12px; border-radius: 12px; background: rgba(11, 15, 30, .4); border: 1px solid rgba(214, 183, 122, .2); color: var(--muted); font-size: 12.5px; }
+.intl-split b { font-size: 20px; letter-spacing: -.02em; }
+.intl-panel .monogram { background: linear-gradient(140deg, rgba(236, 213, 166, .22), rgba(184, 149, 90, .08)); border-color: rgba(214, 183, 122, .35); }
+
+/* The same news in the header, so it is seen without scrolling. */
+.intl-chip {
+  position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 8px; padding: 8px 15px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+  border: 1px solid rgba(214, 183, 122, .5); background: linear-gradient(90deg, rgba(214, 183, 122, .22), rgba(214, 183, 122, .07)); color: var(--accent-edge);
+  font: 500 12.5px var(--label); letter-spacing: .01em; box-shadow: 0 0 26px -10px rgba(214, 183, 122, .6); transition: transform .25s var(--spring), border-color .2s, background .2s;
+}
+.intl-chip::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 45%; pointer-events: none; background: linear-gradient(90deg, transparent, rgba(255, 246, 220, .35), transparent); transform: translateX(-140%) skewX(-18deg); animation: intl-sheen 7s ease-in-out infinite; }
+.intl-chip:hover { border-color: var(--accent-edge); background: linear-gradient(90deg, rgba(214, 183, 122, .3), rgba(214, 183, 122, .12)); transform: translateY(-1px); }
+
 /* Sits in the side column, so each fund's tags go under its name. */
 .intl-row { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: start; gap: 8px 12px; padding: 11px 0; }
 .intl-row + .intl-row { box-shadow: 0 -1px 0 var(--line-soft); }
@@ -907,7 +964,7 @@ button.cat-tag:active { transform: scale(.94); }
 .intl-ways:empty { display: none; }
 .intl-ways .tag { white-space: nowrap; }
 .tag.open { color: var(--positive); border-color: rgba(99, 201, 157, .35); }
-.tag.new { color: var(--gold); border-color: rgba(214, 183, 122, .4); }
+.tag.new { color: #17120a; font-weight: 700; border-color: transparent; background: linear-gradient(100deg, #ecd5a6, #c9a765); }
 #intlClosed { max-height: 460px; overflow-y: auto; margin-right: -10px; padding-right: 10px; }
 #intlClosed .intl-row { padding: 8px 0; }
 #intlClosed .monogram, #intlClosed .intl-name b { opacity: .7; }
@@ -954,6 +1011,9 @@ button.cat-tag:active { transform: scale(.94); }
   .content { padding: 16px 14px 32px; }
   .mobile-only { display: inline-flex; }
   .updated { display: none; }
+  .topbar { flex-wrap: wrap; row-gap: 12px; }
+  .intl-chip { order: 3; width: 100%; justify-content: center; }
+  .intl-panel .watch-total b { font-size: 40px; }
   .header-actions .button { padding: 8px 12px; font-size: 12px; }
   .panel { padding: 18px; border-radius: 20px; }
   .hero { padding: 22px 20px; }

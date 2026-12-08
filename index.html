@@ -59,6 +59,7 @@
               <p class="greeting" id="greeting">Hello</p>
             </div>
           </div>
+          <button class="intl-chip" type="button" id="intlChip" title="See which international funds are open" hidden><span class="spark" aria-hidden="true">✦</span><span id="intlChipText"></span></button>
           <div class="header-actions">
             <span class="updated"><i class="live-dot"></i><span id="updatedAt">Loading…</span></span>
             <button class="button secondary" id="refreshBtn" aria-label="Refresh" title="Refresh"><span class="spin" aria-hidden="true">↻</span><span class="button-label"> Refresh</span></button>
@@ -324,7 +325,9 @@
               <div id="transactionsList"><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
             </section>
             <section class="panel intl-panel" id="intl">
-              <div class="panel-head"><div><p class="eyebrow">International funds</p><h2>Open for investing</h2></div><p class="watch-total" id="intlTotal"></p></div>
+              <div class="panel-head"><div><p class="eyebrow"><span class="spark" aria-hidden="true">✦</span> International funds</p><h2>Open for investing</h2></div><p class="watch-total" id="intlTotal"></p></div>
+              <div class="intl-news" id="intlNews"></div>
+              <div class="intl-split" id="intlSplit"></div>
               <div id="intlOpen"><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
               <details class="explain fold" id="intlClosedFold" hidden><summary id="intlClosedSummary">Closed right now</summary><div id="intlClosed"></div></details>
               <p class="fine-print" id="intlNote"></p>
