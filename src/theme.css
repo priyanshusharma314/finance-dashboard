@@ -897,15 +897,18 @@ button.cat-tag:active { transform: scale(.94); }
 .tag.warning { color: var(--warn); border-color: rgba(240, 139, 109, .35); }
 
 /* International funds */
-.intl-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 0; }
+/* Sits in the side column, so each fund's tags go under its name. */
+.intl-row { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: start; gap: 8px 12px; padding: 11px 0; }
 .intl-row + .intl-row { box-shadow: 0 -1px 0 var(--line-soft); }
 .intl-name b { display: block; font-weight: 500; }
 .intl-name small { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }
 .intl-name em { font-style: normal; color: var(--gold); }
-.intl-ways { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 420px; }
+.intl-ways { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; }
+.intl-ways:empty { display: none; }
 .intl-ways .tag { white-space: nowrap; }
 .tag.open { color: var(--positive); border-color: rgba(99, 201, 157, .35); }
 .tag.new { color: var(--gold); border-color: rgba(214, 183, 122, .4); }
+#intlClosed { max-height: 460px; overflow-y: auto; margin-right: -10px; padding-right: 10px; }
 #intlClosed .intl-row { padding: 8px 0; }
 #intlClosed .monogram, #intlClosed .intl-name b { opacity: .7; }
 
@@ -1007,9 +1010,6 @@ button.cat-tag:active { transform: scale(.94); }
   .category-note { margin-left: 0; }
   .flow-controls { align-items: flex-start; }
   #spending .panel-head { flex-direction: column; }
-  .intl-row { grid-template-columns: 36px minmax(0, 1fr); align-items: start; row-gap: 8px; }
-  .intl-ways { grid-column: 2; justify-content: flex-start; }
-  .intl-ways:empty { display: none; }
 }
 
 /* Reduced motion: no drifting, pulsing or springing; things simply appear. */
