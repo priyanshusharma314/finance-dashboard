@@ -3,8 +3,8 @@
   "functions": {
     "api/dashboard.js": { "maxDuration": 60 },
     "api/portfolio.js": { "maxDuration": 60 },
-    "api/cas.py": { "maxDuration": 60, "excludeFiles": "{node_modules,src,dist,public}/**" },
-    "api/ingest/statement.py": { "maxDuration": 60, "excludeFiles": "{node_modules,src,dist,public}/**" }
+    "api/cas.py": { "maxDuration": 60, "excludeFiles": "{node_modules,src,dist,public,brand,scripts,server}/**" },
+    "api/ingest/statement.py": { "maxDuration": 60, "excludeFiles": "{node_modules,src,dist,public,brand,scripts,server}/**" }
   },
   "headers": [
     { "source": "/fonts/(.*)", "headers": [{ "key": "Access-Control-Allow-Origin", "value": "*" }] },

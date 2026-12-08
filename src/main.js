@@ -1298,7 +1298,9 @@ function renderNetWorth() {
     trend.innerHTML = `<b>${esc(signed(change))}</b> <span>since ${esc(fullDay(before.date))}</span>`;
   } else {
     trend.className = 'trend';
-    trend.textContent = 'The graph behind this starts with tonight’s snapshot';
+    // A line needs two days: one saved by the 07:30 run on an earlier day, plus today.
+    const savedToday = (data.netWorthHistory ?? []).some((h) => h.date === today);
+    trend.textContent = savedToday ? 'The line behind this appears tomorrow, once there are two days to join' : 'The line behind this appears a day after the first 07:30 snapshot';
   }
 
   const points = drawWorthChart(series);
@@ -1654,9 +1656,29 @@ document.querySelectorAll('[data-action="logout"]').forEach((button) => button.a
 const groupLabel = (groupBy, g) => (groupBy === 'category' ? (g.key === 'cardbill' ? 'Card bills' : g.key === 'income' ? 'Money in' : categoryLabel(g.key)) : g.label);
 const askDay = (ymd) => new Date(`${ymd}T12:00:00+05:30`).toLocaleDateString('en-IN', { timeZone: IST, day: 'numeric', month: 'short', year: 'numeric' });
 
+// An answer written as chat text (the same words the WhatsApp bot sends): *bold*, _a note_, "• " lists.
+function textAnswer(text) {
+  const inline = (line) => esc(line).replace(/\*([^*]+)\*/g, '<b>$1</b>');
+  const parts = [];
+  let items = [];
+  const flush = () => { if (items.length) parts.push(`<ul>${items.map((item) => `<li>${item}</li>`).join('')}</ul>`); items = []; };
+  for (const raw of String(text).split('\n')) {
+    const line = raw.trim();
+    if (line.startsWith('• ')) { items.push(inline(line.slice(2))); continue; }
+    flush();
+    if (!line) continue;
+    const note = /^_(.+)_$/.exec(line);
+    const headline = /^\*([^*]+)\*$/.exec(line);
+    parts.push(note ? `<p class="fine-print">${inline(note[1])}</p>` : headline && !parts.length ? `<p class="ask-headline">${esc(headline[1])}</p>` : `<p>${inline(line)}</p>`);
+  }
+  flush();
+  return parts.join('');
+}
+
 function renderAnswer(a) {
   const box = $('#askResult');
   if (a.error) { box.innerHTML = `<p class="ask-error">${esc(a.error)}</p>`; return; }
+  if (typeof a.text === 'string') { box.innerHTML = `<div class="ask-answer ask-text">${textAnswer(a.text)}</div>`; return; }
   const f = a.filters;
   const chips = [
     `${askDay(f.from)} – ${askDay(f.to)}`,

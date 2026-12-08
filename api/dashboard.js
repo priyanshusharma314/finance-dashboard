@@ -1,5 +1,5 @@
 import { ALERT_ID, hide, unhideAll } from '../lib/alerts.js';
-import { ask } from '../lib/ask.js';
+import { answerForDashboard } from '../lib/bot.js';
 import { isAuthenticated } from '../lib/auth.js';
 import { setBudget } from '../lib/budgets.js';
 import { CATEGORY_IDS, setOverride } from '../lib/categories.js';
@@ -13,8 +13,8 @@ import { addPpfDeposit, removeLoan, removePpf, removePpfDeposit, setLoan, setPpf
 // POST  { merchant, category }  file every payment to this merchant (past and future) under a category;
 //                               category "auto" goes back to the rules / AI guess.
 //       { action: "guess" }     let the AI sort merchants nothing recognised yet (needs GEMINI_API_KEY).
-//       { action: "ask", question }  answer a question about your transactions (needs GEMINI_API_KEY);
-//                               only the question is sent to Gemini, the lookup runs here.
+//       { action: "ask", question }  answer a question about your money (lib/bot.js answerForDashboard):
+//                               a payments lookup, or { text }. Free-form questions need GEMINI_API_KEY.
 //       { action: "hide", id }  hide an alert, or mark a repeating charge as not a subscription
 //       { action: "unhide" }    show everything hidden again
 //       { action: "epf", text } save EPF balances pasted from the EPFO WhatsApp bot (lib/epf.js)
@@ -61,7 +61,7 @@ async function post(request, response) {
     return response.status(200).json(await loadYearReview({ fyStart }));
   }
   if (body.action === 'ask') {
-    const answer = await ask(body.question);
+    const answer = await answerForDashboard(body.question);
     return response.status(answer.error ? 422 : 200).json(answer);
   }
 
