@@ -3,6 +3,7 @@ import { parseBankAlert } from '../../lib/sms-parser.js';
 import { readWithAi } from '../../lib/sms-ai.js';
 import { parseCardAlert, parseCardStatement } from '../../lib/card-alerts.js';
 import { answerText } from '../../lib/bot.js';
+import { noteInbound, takePending } from '../../lib/whatsapp.js';
 import { epfReply, ingestEpf, looksLikeEpf } from '../../lib/epf.js';
 import { redis } from '../../lib/redis.js';
 
@@ -42,7 +43,10 @@ export default async function handler(request, response) {
     if (request.body?.ask_text !== undefined) {
       const text = String(request.body.ask_text);
       if (!text.trim() || text.length > 2000) throw new Error('Ask a question about your money.');
-      return response.status(200).json({ ok: true, message: await answerText(text) });
+      // Writing to the bot opens WhatsApp's 24-hour window, so alerts that were waiting go out with the reply.
+      await noteInbound().catch(() => {});
+      const waiting = await takePending().catch(() => []);
+      return response.status(200).json({ ok: true, message: [...waiting, await answerText(text)].join('\n\n').slice(0, 4000) });
     }
     if (request.body?.epf_text !== undefined) {
       const text = String(request.body.epf_text);

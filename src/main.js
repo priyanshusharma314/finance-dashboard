@@ -681,7 +681,7 @@ const houseMark = (f) => {
 const intlWay = (label, on, maxPaise) => (on
   ? `<i class="tag open">${label} ${maxPaise ? `up to ${esc(moneyRound(maxPaise))}` : 'open'}</i>`
   : `<i class="tag shut">${label} closed</i>`);
-function intlRow(f) {
+function intlRow(f, { showClosed = false } = {}) {
   const open = f.lump || f.sip;
   const recent = f.changedOn && daysFromToday(f.changedOn) >= -INTL_RECENT_DAYS;
   const mins = [f.lump ? f.lumpMinPaise : null, f.sip ? f.sipMinPaise : null].filter(Boolean);
@@ -692,7 +692,18 @@ function intlRow(f) {
   const tags = [];
   if (recent) tags.push(`<i class="tag new">${esc(f.change)} ${esc(dayLabel(f.changedOn))}</i>`);
   if (open) tags.push(intlWay('Lumpsum', f.lump, f.lumpMaxPaise), intlWay('SIP', f.sip, f.sipMaxPaise));
-  return `<div class="intl-row"><span class="monogram">${esc(houseMark(f))}</span><span class="intl-name"><b>${esc(f.name)}</b><small>${facts.join(' · ')}</small></span><span class="intl-ways">${tags.join('')}</span></div>`;
+  else if (showClosed) tags.push('<i class="tag shut">Closed to new money</i>');
+  const star = `<button type="button" class="intl-star" data-intl-star="${esc(f.code)}" aria-pressed="${f.watched ? 'true' : 'false'}" title="${f.watched ? 'Stop watching' : 'Watch this fund: it moves to the top and alerts are about your watched funds'}" aria-label="${f.watched ? 'Stop watching' : 'Watch'} ${esc(f.name)}">${f.watched ? '★' : '☆'}</button>`;
+  return `<div class="intl-row"><span class="monogram">${esc(houseMark(f))}</span><span class="intl-name"><b>${esc(f.name)}</b><small>${facts.join(' · ')}</small></span>${star}<span class="intl-ways">${tags.join('')}</span></div>`;
+}
+
+// An overseas ETF: its exchange price against the NAV, since it can be bought when the funds are closed
+// but often costs more than its holdings are worth.
+const rupee2 = (n) => `₹${Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+function etfRow(e) {
+  const p = e.premiumPct;
+  const tag = p >= 2 ? `<i class="tag warning">${esc(p.toFixed(1))}% above NAV</i>` : p <= -2 ? `<i class="tag open">${esc(Math.abs(p).toFixed(1))}% below NAV</i>` : '<i class="tag">close to NAV</i>';
+  return `<div class="intl-row"><span class="monogram">${esc(houseMark(e))}</span><span class="intl-name"><b>${esc(e.name)}</b><small>${esc(e.symbol)} · price ${esc(rupee2(e.close))} (${esc(dayLabel(e.closeDate))}) · NAV ${esc(rupee2(e.nav))} (${esc(dayLabel(e.navDate))})</small></span><span class="intl-ways">${tag}</span></div>`;
 }
 
 // What opened or closed in the last week, newest first: the reason to glance at this panel every day.
@@ -720,23 +731,46 @@ function renderIntl() {
     $('#intlSplit').innerHTML = '';
     $('#intlTotal').innerHTML = '';
     $('#intlOpen').innerHTML = empty("Couldn't check which funds are open just now. Try Refresh in a while.");
+    $('#intlEtfs').innerHTML = '';
     fold.hidden = true;
     $('#intlNote').textContent = '';
     return;
   }
   const open = d.funds.filter((f) => f.lump || f.sip);
-  const closed = d.funds.filter((f) => !f.lump && !f.sip);
+  const watched = d.funds.filter((f) => f.watched);
+  const others = open.filter((f) => !f.watched);
+  const closed = d.funds.filter((f) => !f.lump && !f.sip && !f.watched);
   $('#intlTotal').innerHTML = `<b class="figure">${esc(open.length)}</b><span>of ${esc(d.total)} open</span>`;
   const fresh = open.filter((f) => f.change === 'opened' && f.changedOn && daysFromToday(f.changedOn) >= -2).length;
   $('#intlChipText').textContent = `${open.length} international fund${open.length === 1 ? '' : 's'} open${fresh ? ` · ${fresh} new` : ''}`;
   $('#intlNews').innerHTML = intlNews(d);
   $('#intlSplit').innerHTML = open.length ? `<span><b class="figure">${esc(open.filter((f) => f.lump).length)}</b> take a lumpsum</span><span><b class="figure">${esc(open.filter((f) => f.sip).length)}</b> take a SIP</span>` : '';
-  $('#intlOpen').innerHTML = open.length ? open.map(intlRow).join('') : empty('No international fund is taking new money right now.');
+  const watchGroup = watched.length ? `<div class="subhead first"><h3>★ Watching <span>${esc(watched.length)}</span></h3></div>${watched.map((f) => intlRow(f, { showClosed: true })).join('')}` : '';
+  const openGroup = others.length ? `${watched.length ? '<div class="subhead"><h3>Also open</h3></div>' : ''}${others.map((f) => intlRow(f)).join('')}` : watched.length ? '' : empty('No international fund is taking new money right now.');
+  $('#intlOpen').innerHTML = watchGroup + openGroup;
+  const etfs = d.etfs ?? [];
+  $('#intlEtfs').innerHTML = etfs.length ? `<div class="subhead"><h3>On the exchange · ETFs <span>${esc(etfs.length)}</span></h3></div>${etfs.map(etfRow).join('')}<p class="fine-print">ETFs can be bought on the exchange even when funds are closed, but the price can run well above what the holdings are worth (the NAV). The NAV is usually a day older than the price, so a point or two either way is normal.</p>` : '';
   fold.hidden = !closed.length;
   $('#intlClosedSummary').textContent = `Closed right now (${closed.length})`;
-  $('#intlClosed').innerHTML = closed.map(intlRow).join('');
-  $('#intlNote').textContent = `${d.failed ? "Couldn't refresh just now, so this is the last check. " : ''}Last checked ${when(d.checkedAt).replace(/^[TY]/, (c) => c.toLowerCase())}, from Kuvera's public fund data for each fund's direct growth plan. Fund houses stop and restart purchases as their overseas limit fills, sometimes within a day, and apps can differ, so confirm in your app before you invest. “Up to” is the largest single purchase accepted. Overseas ETFs trade on the exchange and aren't listed. This is a status list, not a suggestion to buy.`;
+  $('#intlClosed').innerHTML = closed.map((f) => intlRow(f)).join('');
+  $('#intlNote').textContent = `${d.failed ? "Couldn't refresh just now, so this is the last check. " : ''}Last checked ${when(d.checkedAt).replace(/^[TY]/, (c) => c.toLowerCase())}, from Kuvera's public fund data for each fund's direct growth plan. Fund houses stop and restart purchases as their overseas limit fills, sometimes within a day, and apps can differ, so confirm in your app before you invest. “Up to” is the largest single purchase accepted. Overseas ETFs trade on the exchange and aren't listed. Star a fund to keep it at the top; once you star any, WhatsApp and email alerts are only about starred funds. This is a status list, not a suggestion to buy.`;
 }
+
+// Star or unstar a fund. The list updates at once and goes back if saving fails.
+$('#intl').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-intl-star]');
+  const fund = button && intlState.data?.funds.find((f) => f.code === button.dataset.intlStar);
+  if (!fund) return;
+  fund.watched = !fund.watched;
+  renderIntl();
+  try {
+    await postDashboard({ action: 'intl-watch', code: fund.code, on: fund.watched });
+  } catch (error) {
+    fund.watched = !fund.watched;
+    renderIntl();
+    toast(error.message);
+  }
+});
 
 $('#intlChip').addEventListener('click', () => $('#intl').scrollIntoView({ behavior: 'smooth', block: 'start' }));
 
@@ -1601,7 +1635,7 @@ $('#loginForm').addEventListener('submit', async (event) => {
 document.querySelectorAll('[data-action="logout"]').forEach((button) => button.addEventListener('click', async () => {
   await fetch('/api/logout', { method: 'POST' }).catch(() => {});
   // Clear rendered figures so they aren't left in the page behind the login screen.
-  ['#askResult', '#accountsList', '#cardStack', '#cardNote', '#transactionsList', '#merchantList', '#spendChart', '#monthlyChart', '#paidFrom', '#statementList', '#heroSplit', '#categoryBreakdown', '#categoryFoot', '#flowLegend', '#intlOpen', '#intlClosed'].forEach((s) => { $(s).innerHTML = ''; });
+  ['#askResult', '#accountsList', '#cardStack', '#cardNote', '#transactionsList', '#merchantList', '#spendChart', '#monthlyChart', '#paidFrom', '#statementList', '#heroSplit', '#categoryBreakdown', '#categoryFoot', '#flowLegend', '#intlOpen', '#intlClosed', '#intlEtfs'].forEach((s) => { $(s).innerHTML = ''; });
   intlState.held = new Set();
   ['#heroSpent', '#heroReceived', '#balanceValue', '#todayValue', '#biggestValue'].forEach((s) => countTo($(s), null));
   ['#heroCount', '#heroTrend', '#heroNote', '#monthReadout', '#dailyReadout'].forEach((s) => { $(s).textContent = ''; });

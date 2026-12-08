@@ -882,6 +882,8 @@ def whatsapp_message(message, host, store, http=http_request):
     # Meta can deliver the same message more than once.
     if store(["SET", f"dhan:wa:seen:{message.get('id')}", "1", "NX", "EX", "604800"]).get("result") != "OK":
         return None
+    # When you last wrote: WhatsApp delivers the bot's own alerts only within a day of this (lib/whatsapp.js).
+    store(["SET", "dhan:wa:last", str(int(datetime.now(timezone.utc).timestamp() * 1000))])
     kind = message.get("type")
     if kind == "document":
         document = message.get("document") or {}

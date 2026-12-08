@@ -955,13 +955,21 @@ button.cat-tag:active { transform: scale(.94); }
 .intl-chip:hover { border-color: var(--accent-edge); background: linear-gradient(90deg, rgba(214, 183, 122, .3), rgba(214, 183, 122, .12)); transform: translateY(-1px); }
 
 /* Sits in the side column, so each fund's tags go under its name. */
-.intl-row { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: start; gap: 8px 12px; padding: 11px 0; }
+.intl-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: start; gap: 8px 12px; padding: 11px 0; }
 .intl-row + .intl-row { box-shadow: 0 -1px 0 var(--line-soft); }
 .intl-name b { display: block; font-weight: 500; }
 .intl-name small { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }
 .intl-name em { font-style: normal; color: var(--gold); }
 .intl-ways { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; }
 .intl-ways:empty { display: none; }
+.intl-star { grid-column: 3; grid-row: 1; width: 30px; height: 30px; margin: 2px 0 0; border: 0; border-radius: 9px; background: none; color: var(--faint); font-size: 17px; line-height: 1; cursor: pointer; transition: color .2s, background .2s, transform .25s var(--spring); }
+.intl-star:hover { color: var(--accent-edge); background: rgba(214, 183, 122, .1); }
+.intl-star:active { transform: scale(.85); }
+.intl-star[aria-pressed="true"] { color: var(--gold); text-shadow: 0 0 12px rgba(214, 183, 122, .6); }
+.intl-panel .subhead { margin: 14px 0 2px; padding-top: 14px; border-top-color: rgba(214, 183, 122, .18); }
+.intl-panel .subhead.first { margin-top: 6px; }
+.intl-panel .subhead h3 { color: var(--accent-edge); }
+#intlEtfs .fine-print { margin: 4px 0 8px; }
 .intl-ways .tag { white-space: nowrap; }
 .tag.open { color: var(--positive); border-color: rgba(99, 201, 157, .35); }
 .tag.new { color: #17120a; font-weight: 700; border-color: transparent; background: linear-gradient(100deg, #ecd5a6, #c9a765); }

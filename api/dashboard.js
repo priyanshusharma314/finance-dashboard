@@ -4,6 +4,7 @@ import { isAuthenticated } from '../lib/auth.js';
 import { setBudget } from '../lib/budgets.js';
 import { CATEGORY_IDS, setOverride } from '../lib/categories.js';
 import { EPF_KEY, epfReply, ingestEpf, removeEpf } from '../lib/epf.js';
+import { setIntlWatch } from '../lib/intl.js';
 import { loadYearReview } from '../lib/review.js';
 import { guessPendingCategories, loadSummary } from '../lib/statements.js';
 import { addPpfDeposit, removeLoan, removePpf, removePpfDeposit, setLoan, setPpf } from '../lib/wealth.js';
@@ -22,6 +23,7 @@ import { addPpfDeposit, removeLoan, removePpf, removePpfDeposit, setLoan, setPpf
 //       { action: "ppf-deposit", date, paise } / { action: "ppf-deposit-remove", id } / { action: "ppf-remove" }
 //       { action: "budget", category, monthlyPaise|null }  set a category budget, or null for the suggestion (lib/budgets.js)
 //       { action: "review", fyStart? }  the year in review: the last complete financial year, or the one asked for (lib/review.js)
+//       { action: "intl-watch", code, on }  star or unstar an international fund; alerts then cover starred funds (lib/intl.js)
 //       { action: "loan", id?, lender, kind, outstandingPaise, asOf, ratePct, emiPaise, emiDay } / { action: "loan-remove", id }
 
 async function post(request, response) {
@@ -48,7 +50,7 @@ async function post(request, response) {
     await removeEpf(body.key);
     return response.status(200).json({ ok: true });
   }
-  const wealth = { budget: setBudget, ppf: setPpf, 'ppf-deposit': addPpfDeposit, 'ppf-deposit-remove': (b) => removePpfDeposit(b.id), 'ppf-remove': removePpf, loan: setLoan, 'loan-remove': (b) => removeLoan(b.id) }[body.action];
+  const wealth = { budget: setBudget, ppf: setPpf, 'ppf-deposit': addPpfDeposit, 'ppf-deposit-remove': (b) => removePpfDeposit(b.id), 'ppf-remove': removePpf, loan: setLoan, 'loan-remove': (b) => removeLoan(b.id), 'intl-watch': setIntlWatch }[body.action];
   if (wealth) {
     const result = await wealth(body);
     return response.status(result.error ? 400 : 200).json(result);

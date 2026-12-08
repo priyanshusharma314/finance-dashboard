@@ -170,6 +170,14 @@ The dashboard shows your total across PF accounts, the split, how much it moved 
 
 If the bot doesn't answer: check that all six variables are set for Production and that you redeployed after adding them, that your number is listed under **To** in API Setup, and that **messages** is subscribed. Meta needs a 200 reply, so the bot reports problems (such as a wrong PDF password) as a WhatsApp reply rather than an error.
 
+### International funds open for investing
+
+Indian funds share an industry-wide limit on money held abroad, so fund houses stop and restart purchases. The **International funds** panel lists which overseas funds accept a lumpsum or a SIP today and the largest purchase each takes, from Kuvera's public fund data (unofficial; confirm in your app before investing). It is re-checked when it is over six hours old and every morning by the daily mail's cron, and it remembers the day a fund opened or closed.
+
+- **Watchlist:** star a fund to keep it at the top. Once you star any, alerts are only about starred funds.
+- **Alerts:** when a fund opens or closes, the next morning's email lists it and the WhatsApp bot tells you. WhatsApp only delivers a bot's own message within 24 hours of your last message to it, so outside that the alert waits and arrives with the bot's next reply (ask it "international funds" any time). To get it straight away instead, create a message template in WhatsApp Manager with one variable in its body (for example `Kosh alert: {{1}}`), wait for approval, and set `WHATSAPP_ALERT_TEMPLATE` to its name (and `WHATSAPP_ALERT_TEMPLATE_LANG` if it isn't `en`).
+- **ETFs:** overseas ETFs can be bought on the exchange even when funds are closed, often above what their holdings are worth. Each one's NSE closing price is shown against its latest AMFI NAV. The NAV is usually a day older than the price, so a point or two either way is normal.
+
 ### Bank statements (ICICI, HDFC): checking the SMS
 
 SMS alerts are the daily source, but some transactions never send one and some SMS are misread. The monthly e-statements fix that. The same Gmail script finds the ICICI "ICICI Bank Statement from …" and HDFC "HDFC Bank Combined Email Statement …" emails and sends their PDF attachments to `POST /api/ingest/statement` (Python, pdfminer). The PDFs travel still locked; the server opens them with passwords kept only in Vercel, reads each savings account's rows and discards the PDF. It stores, per account and month (`dhan:statements`): the last 4 digits, the period, opening and closing balance, and each row's date, debit/credit, amount, running balance and the payee's name. No account numbers, UPI IDs, references or addresses.
