@@ -655,6 +655,8 @@ async function loadPortfolio() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
     renderPortfolio(data);
+    intlState.held = new Set((data.holdings ?? []).map((h) => h.isin).filter(Boolean));
+    renderIntl();
     worthState.investments = data.hasHoldings ? data.totals.valuePaise : 0;
     renderNetWorth();
     if (data.holdings?.some((h) => h.kind === 'fund')) { loadScan(); loadTax(); } else { $('#scan').hidden = true; $('#tax').hidden = true; }
@@ -666,6 +668,65 @@ async function loadPortfolio() {
   } finally {
     $('#portfolio').classList.remove('is-loading');
   }
+}
+
+// --- International funds ------------------------------------------------------------------------
+// Which overseas funds accept a lumpsum or a SIP today (lib/intl.js). A status list, not a suggestion.
+const intlState = { data: null, held: new Set() };
+const INTL_RECENT_DAYS = 14;
+const houseMark = (f) => {
+  const words = String(f.house || f.name).split(/\s+/).filter((w) => /^[A-Za-z]/.test(w));
+  return (words.length > 1 ? words.slice(0, 2).map((w) => w[0]).join('') : (words[0] ?? '•').slice(0, 2)).toUpperCase();
+};
+const intlWay = (label, on, maxPaise) => (on
+  ? `<i class="tag open">${label} ${maxPaise ? `up to ${esc(moneyRound(maxPaise))}` : 'open'}</i>`
+  : `<i class="tag shut">${label} closed</i>`);
+function intlRow(f) {
+  const open = f.lump || f.sip;
+  const recent = f.changedOn && daysFromToday(f.changedOn) >= -INTL_RECENT_DAYS;
+  const mins = [f.lump ? f.lumpMinPaise : null, f.sip ? f.sipMinPaise : null].filter(Boolean);
+  const facts = [esc(f.region)];
+  if (mins.length) facts.push(`from ${esc(moneyRound(Math.min(...mins)))}`);
+  if (f.expensePct) facts.push(`${esc(f.expensePct.toFixed(2))}% a year`);
+  if (f.isin && intlState.held.has(f.isin)) facts.push('<em>in your portfolio</em>');
+  const tags = [];
+  if (recent) tags.push(`<i class="tag new">${esc(f.change)} ${esc(dayLabel(f.changedOn))}</i>`);
+  if (open) tags.push(intlWay('Lumpsum', f.lump, f.lumpMaxPaise), intlWay('SIP', f.sip, f.sipMaxPaise));
+  return `<div class="intl-row"><span class="monogram">${esc(houseMark(f))}</span><span class="intl-name"><b>${esc(f.name)}</b><small>${facts.join(' · ')}</small></span><span class="intl-ways">${tags.join('')}</span></div>`;
+}
+
+function renderIntl() {
+  const d = intlState.data;
+  if (!d) return;
+  const fold = $('#intlClosedFold');
+  if (!d.hasData) {
+    $('#intlTotal').innerHTML = '';
+    $('#intlOpen').innerHTML = empty("Couldn't check which funds are open just now. Try Refresh in a while.");
+    fold.hidden = true;
+    $('#intlNote').textContent = '';
+    return;
+  }
+  const open = d.funds.filter((f) => f.lump || f.sip);
+  const closed = d.funds.filter((f) => !f.lump && !f.sip);
+  $('#intlTotal').innerHTML = `<b class="figure">${esc(open.length)}</b><span>of ${esc(d.total)} open</span>`;
+  $('#intlOpen').innerHTML = open.length ? open.map(intlRow).join('') : empty('No international fund is taking new money right now.');
+  fold.hidden = !closed.length;
+  $('#intlClosedSummary').textContent = `Closed right now (${closed.length})`;
+  $('#intlClosed').innerHTML = closed.map(intlRow).join('');
+  $('#intlNote').textContent = `${d.failed ? "Couldn't refresh just now, so this is the last check. " : ''}Last checked ${when(d.checkedAt).replace(/^[TY]/, (c) => c.toLowerCase())}, from Kuvera's public fund data for each fund's direct growth plan. Fund houses stop and restart purchases as their overseas limit fills, sometimes within a day, and apps can differ, so confirm in your app before you invest. “Up to” is the largest single purchase accepted. Overseas ETFs trade on the exchange and aren't listed. This is a status list, not a suggestion to buy.`;
+}
+
+async function loadIntl() {
+  try {
+    const response = await fetch('/api/portfolio?intl=1', { headers: { Accept: 'application/json' } });
+    if (response.status === 401) return;
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    intlState.data = data;
+  } catch {
+    intlState.data ??= { hasData: false, funds: [] };
+  }
+  renderIntl();
 }
 
 // --- Fund scan ----------------------------------------------------------------------------------
@@ -1478,6 +1539,7 @@ async function load({ quiet = false } = {}) {
     enter();
     render(data);
     if (data.categories?.ai && data.categories.pending) sortNewMerchants();
+    loadIntl();
     await loadPortfolio();
     lastLoaded = Date.now();
     if (!quiet) toast('Up to date');
@@ -1515,7 +1577,8 @@ $('#loginForm').addEventListener('submit', async (event) => {
 document.querySelectorAll('[data-action="logout"]').forEach((button) => button.addEventListener('click', async () => {
   await fetch('/api/logout', { method: 'POST' }).catch(() => {});
   // Clear rendered figures so they aren't left in the page behind the login screen.
-  ['#askResult', '#accountsList', '#cardStack', '#cardNote', '#transactionsList', '#merchantList', '#spendChart', '#monthlyChart', '#paidFrom', '#statementList', '#heroSplit', '#categoryBreakdown', '#categoryFoot', '#flowLegend'].forEach((s) => { $(s).innerHTML = ''; });
+  ['#askResult', '#accountsList', '#cardStack', '#cardNote', '#transactionsList', '#merchantList', '#spendChart', '#monthlyChart', '#paidFrom', '#statementList', '#heroSplit', '#categoryBreakdown', '#categoryFoot', '#flowLegend', '#intlOpen', '#intlClosed'].forEach((s) => { $(s).innerHTML = ''; });
+  intlState.held = new Set();
   ['#heroSpent', '#heroReceived', '#balanceValue', '#todayValue', '#biggestValue'].forEach((s) => countTo($(s), null));
   ['#heroCount', '#heroTrend', '#heroNote', '#monthReadout', '#dailyReadout'].forEach((s) => { $(s).textContent = ''; });
   clearPortfolio();

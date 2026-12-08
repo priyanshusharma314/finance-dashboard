@@ -172,7 +172,7 @@ small { font-size: 12px; }
 
 .panel {
   position: relative; min-width: 0; padding: 26px; scroll-margin-top: 18px;
-  background: linear-gradient(180deg, rgba(24, 31, 56, .55), rgba(18, 24, 41, .48)); border: 1px solid var(--line-soft); border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(24, 31, 56, .72), rgba(18, 24, 41, .68)); border: 1px solid var(--line-soft); border-radius: var(--radius);
   box-shadow: var(--shadow), inset 0 1px 0 var(--hairline);
 }
 .panel-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 16px; }
@@ -221,6 +221,9 @@ small { font-size: 12px; }
 .nav-link:active { transform: scale(.92); }
 .nav-link.active { background: rgba(214, 183, 122, .12); color: var(--gold); box-shadow: inset 0 0 0 1px rgba(214, 183, 122, .25); }
 .rail-bottom { margin-top: auto; }
+/* Keep every section and Sign out on screen on shorter laptops. */
+@media (max-height: 1000px) { .rail { gap: 16px; padding: 14px 0; } .nav-links { gap: 3px; } .nav-link { width: 42px; height: 42px; } }
+@media (max-height: 820px) { .rail { gap: 10px; padding: 10px 0; } .nav-links { gap: 2px; } .nav-link { height: 35px; font-size: 16px; } .rail > .rail-mark { width: 36px; height: 36px; font-size: 18px; } }
 
 /* Top bar and layout */
 .content { flex: 1; min-width: 0; padding: 26px 30px 40px; }
@@ -248,7 +251,7 @@ small { font-size: 12px; }
 .tab-pane.tab-on { animation: rise-in .35s var(--ease); }
 
 /* Hero, with a slow pale-cyan and lavender glow */
-.hero { padding: 30px; overflow: hidden; isolation: isolate; background: linear-gradient(165deg, rgba(30, 38, 72, .62) 0%, rgba(19, 26, 45, .5) 70%); }
+.hero { padding: 30px; overflow: hidden; isolation: isolate; background: linear-gradient(165deg, rgba(30, 38, 72, .76) 0%, rgba(19, 26, 45, .68) 70%); }
 .hero::before, .hero::after { content: ''; position: absolute; border-radius: 50%; z-index: -1; pointer-events: none; filter: blur(12px); }
 .hero::before { width: 520px; height: 520px; right: -180px; top: -300px; background: radial-gradient(circle, rgba(214, 183, 122, .16), transparent 64%); animation: drift 18s ease-in-out infinite alternate; }
 .hero::after { width: 420px; height: 420px; left: 30%; bottom: -320px; background: radial-gradient(circle, rgba(125, 151, 234, .16), transparent 64%); animation: drift 22s ease-in-out infinite alternate-reverse; }
@@ -893,6 +896,19 @@ button.cat-tag:active { transform: scale(.94); }
 .tag { font: 500 9.5px var(--label); font-style: normal; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); border: 1px solid var(--line); border-radius: 999px; padding: 2px 7px; }
 .tag.warning { color: var(--warn); border-color: rgba(240, 139, 109, .35); }
 
+/* International funds */
+.intl-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 0; }
+.intl-row + .intl-row { box-shadow: 0 -1px 0 var(--line-soft); }
+.intl-name b { display: block; font-weight: 500; }
+.intl-name small { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }
+.intl-name em { font-style: normal; color: var(--gold); }
+.intl-ways { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 420px; }
+.intl-ways .tag { white-space: nowrap; }
+.tag.open { color: var(--positive); border-color: rgba(99, 201, 157, .35); }
+.tag.new { color: var(--gold); border-color: rgba(214, 183, 122, .4); }
+#intlClosed .intl-row { padding: 8px 0; }
+#intlClosed .monogram, #intlClosed .intl-name b { opacity: .7; }
+
 /* Loans */
 .loan + .loan { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line-soft); }
 .loan-head { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 12px; }
@@ -919,7 +935,7 @@ button.cat-tag:active { transform: scale(.94); }
   .content { display: flex; flex-direction: column; gap: 16px; }
   .topbar { margin-bottom: 0; }
   #top { order: 1; } #networth { order: 2; } #savings { order: 3; } #accounts { order: 4; } #upcoming { order: 5; } #loans { order: 6; } #watch { order: 7; }
-  #spending { order: 8; } #categories { order: 9; } .two-up { order: 10; } #activity { order: 11; } #investments { order: 12; } #epf { order: 13; } #ppf { order: 14; } #statements { order: 15; }
+  #spending { order: 8; } #categories { order: 9; } .two-up { order: 10; } #activity { order: 11; } #investments { order: 12; } #intl { order: 13; } #epf { order: 14; } #ppf { order: 15; } #statements { order: 16; }
 }
 @media (max-width: 700px) {
   .rail { display: none; }
@@ -991,6 +1007,9 @@ button.cat-tag:active { transform: scale(.94); }
   .category-note { margin-left: 0; }
   .flow-controls { align-items: flex-start; }
   #spending .panel-head { flex-direction: column; }
+  .intl-row { grid-template-columns: 36px minmax(0, 1fr); align-items: start; row-gap: 8px; }
+  .intl-ways { grid-column: 2; justify-content: flex-start; }
+  .intl-ways:empty { display: none; }
 }
 
 /* Reduced motion: no drifting, pulsing or springing; things simply appear. */

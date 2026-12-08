@@ -1,5 +1,6 @@
 import { isAuthenticated } from '../lib/auth.js';
 import { clearOverride, setHolding } from '../lib/demat.js';
+import { loadIntl } from '../lib/intl.js';
 import { clearFunds, currentPortfolio } from '../lib/portfolio.js';
 import { buildScan } from '../lib/scan.js';
 import { buildTax } from '../lib/tax.js';
@@ -10,6 +11,7 @@ import { amfiIndex, fetchLatestBhavcopy, findListing, ISIN } from '../lib/prices
 //         allocation by asset class and market cap (lib/scan.js)
 //         ?tax=1   the tax view of your funds: long/short-term gains, gains booked this financial year,
 //         the yearly tax-free limit on long-term equity gains, ELSS lock-ins (lib/tax.js)
+//         ?intl=1  which international funds are open for lumpsum and SIP purchases today (lib/intl.js)
 // POST    { symbol, quantity, avgPrice? }  set a holding's units (and optionally its buy price).
 //         For holdings your CDSL emails don't fully cover; later CDSL transactions still apply on top.
 // DELETE  ?holding=<ISIN> undoes a manual edit; ?funds=all removes the uploaded CAS funds.
@@ -73,6 +75,7 @@ export default async function handler(request, response) {
       const params = new URL(request.url, 'http://local').searchParams;
       if (params.get('scan') === '1') return response.status(200).json(await buildScan());
       if (params.get('tax') === '1') return response.status(200).json(await buildTax());
+      if (params.get('intl') === '1') return response.status(200).json(await loadIntl());
       return response.status(200).json(await currentPortfolio());
     }
     if (request.method === 'POST') return await saveHolding(request, response);

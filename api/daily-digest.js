@@ -5,6 +5,7 @@ import { monthlyRecap } from '../lib/recap.js';
 import { loadYearReview } from '../lib/review.js';
 import { netWorthOf } from '../lib/networth.js';
 import { saveNetWorth } from '../lib/wealth.js';
+import { loadIntl } from '../lib/intl.js';
 
 export default async function handler(request, response) {
   if (!process.env.CRON_SECRET || request.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) return response.status(401).json({ error: 'Unauthorised' });
@@ -18,6 +19,8 @@ export default async function handler(request, response) {
     // The recap goes out on the 1st (IST), the year in review on 1 April; either on any day with ?recap=1 / ?review=1.
     const wantRecap = ist.getUTCDate() === 1 || query.get('recap') === '1';
     const wantReview = (ist.getUTCDate() === 1 && ist.getUTCMonth() === 3) || query.get('review') === '1';
+    // The day's check of which international funds are open (lib/intl.js) runs alongside and never holds up the email.
+    const intl = preview ? null : loadIntl({ force: true, now: now.getTime() }).catch(() => null);
     const [recap, review] = await Promise.all([
       wantRecap ? monthlyRecap(summary).catch(() => null) : null,
       wantReview ? loadYearReview({ now }).then((r) => r.review).catch(() => null) : null
@@ -41,6 +44,7 @@ export default async function handler(request, response) {
     const subject = emailSubject(summary, portfolio);
     const mail = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: process.env.DIGEST_FROM, to: [process.env.DIGEST_TO], subject, html }) });
     if (!mail.ok) throw new Error('Email delivery failed.');
+    await intl;
     return response.status(200).json({ ok: true, transactions: summary.totals.count, portfolio: Boolean(portfolio?.hasHoldings) });
   } catch (error) { return response.status(500).json({ error: error.message || 'Daily digest failed.' }); }
 }
