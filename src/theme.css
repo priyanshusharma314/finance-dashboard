@@ -402,12 +402,18 @@ small { font-size: 12px; }
 #accountsList .account-name small + small { color: var(--faint); }
 .accounts-head { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--line-soft); margin-bottom: 8px; }
 /* Transactions: the search box and filters above the list, the count and totals of what matched. */
-.list-filters { display: grid; grid-template-columns: minmax(0, 1.8fr) repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+/* The panel can be narrow on a wide screen (it shares a row), so the layout goes by the panel's own
+   width: the search box takes a full row, and the four filters sit two by two, or in one row when
+   the panel is wide enough for their labels. */
+#activity { container: activity / inline-size; }
+.list-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+.list-filters input { grid-column: 1 / -1; }
+@container activity (min-width: 620px) { .list-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .list-filters input, .list-filters select {
   width: 100%; min-width: 0; padding: 9px 12px; border-radius: 11px; border: 1px solid var(--line-soft); appearance: none;
   background: var(--bg); color: var(--text); font: 500 13px 'Satoshi', sans-serif; transition: border-color .2s, box-shadow .2s;
 }
-.list-filters select { cursor: pointer; text-overflow: ellipsis; }
+.list-filters select { cursor: pointer; text-overflow: ellipsis; padding-right: 28px; background-image: linear-gradient(45deg, transparent 50%, var(--faint) 50%), linear-gradient(135deg, var(--faint) 50%, transparent 50%); background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
 .list-filters input::placeholder { color: var(--faint); }
 .list-filters input:focus, .list-filters select:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 4px var(--accent-soft); }
 .list-filters .on { border-color: color-mix(in srgb, var(--gold) 55%, transparent); color: var(--gold); }
@@ -1106,8 +1112,6 @@ button.cat-tag:active { transform: scale(.94); }
   .holding-action { padding-top: 12px; }
   .panel-actions { justify-content: flex-start; }
   #transactionsList { max-height: 520px; }
-  .list-filters { grid-template-columns: 1fr 1fr; }
-  .list-filters input { grid-column: 1 / -1; }
   .category-wrap { grid-template-columns: 1fr; gap: 20px; }
   .category-wrap .donut { width: 172px; height: 172px; }
   .category-note { margin-left: 0; }
