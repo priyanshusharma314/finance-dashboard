@@ -401,6 +401,22 @@ small { font-size: 12px; }
 .transaction-icon.card { background: var(--accent-soft); color: var(--card-ink); border-color: transparent; }
 #accountsList .account-name small + small { color: var(--faint); }
 .accounts-head { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--line-soft); margin-bottom: 8px; }
+/* Transactions: the search box and filters above the list, the count and totals of what matched. */
+.list-filters { display: grid; grid-template-columns: minmax(0, 1.8fr) repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+.list-filters input, .list-filters select {
+  width: 100%; min-width: 0; padding: 9px 12px; border-radius: 11px; border: 1px solid var(--line-soft); appearance: none;
+  background: var(--bg); color: var(--text); font: 500 13px 'Satoshi', sans-serif; transition: border-color .2s, box-shadow .2s;
+}
+.list-filters select { cursor: pointer; text-overflow: ellipsis; }
+.list-filters input::placeholder { color: var(--faint); }
+.list-filters input:focus, .list-filters select:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 4px var(--accent-soft); }
+.list-filters .on { border-color: color-mix(in srgb, var(--gold) 55%, transparent); color: var(--gold); }
+.list-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 8px; color: var(--muted); font-size: 13px; }
+.list-summary b { color: var(--text); font-weight: 500; }
+.list-summary .link-button { margin-left: auto; color: var(--muted); font-size: inherit; }
+.list-foot { display: flex; justify-content: center; margin-top: 12px; }
+.list-foot:has([hidden]) { margin-top: 0; }
+#transactionsList.busy { opacity: .55; transition: opacity .2s; }
 #transactionsList {
   max-height: 640px; overflow-y: auto; margin-right: -10px; padding-right: 10px;
   scrollbar-width: thin; scrollbar-color: var(--line) transparent;
@@ -1090,6 +1106,8 @@ button.cat-tag:active { transform: scale(.94); }
   .holding-action { padding-top: 12px; }
   .panel-actions { justify-content: flex-start; }
   #transactionsList { max-height: 520px; }
+  .list-filters { grid-template-columns: 1fr 1fr; }
+  .list-filters input { grid-column: 1 / -1; }
   .category-wrap { grid-template-columns: 1fr; gap: 20px; }
   .category-wrap .donut { width: 172px; height: 172px; }
   .category-note { margin-left: 0; }

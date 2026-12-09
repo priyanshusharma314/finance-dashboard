@@ -6,6 +6,7 @@ import { CATEGORY_IDS, PAYMENT_ID, setOverride, setSingle } from '../lib/categor
 import { EPF_KEY, epfReply, ingestEpf, removeEpf } from '../lib/epf.js';
 import { setIntlWatch } from '../lib/intl.js';
 import { addManual, removeManual } from '../lib/manual.js';
+import { listTransactions } from '../lib/list.js';
 import { loadYearReview } from '../lib/review.js';
 import { guessPendingCategories, loadSummary } from '../lib/statements.js';
 import { addPpfDeposit, removeLoan, removePpf, removePpfDeposit, setLoan, setPpf } from '../lib/wealth.js';
@@ -28,6 +29,7 @@ import { addPpfDeposit, removeLoan, removePpf, removePpfDeposit, setLoan, setPpf
 //       { action: "intl-watch", code, on }  star or unstar an international fund; alerts then cover starred funds (lib/intl.js)
 //       { action: "tx-add", kind, amountPaise, merchant, date, account?, category?, force? }  add a payment by hand (lib/manual.js);
 //                               account is "cash" or { bank, accountHint, card }; one Kosh seems to have already is refused unless force. { action: "tx-remove", id } takes it out again.
+//       { action: "transactions", q?, month?, category?, kind?, account?, offset?, limit? }  the full list, filtered, a page at a time (lib/list.js)
 //       { action: "loan", id?, lender, kind, outstandingPaise, asOf, ratePct, emiPaise, emiDay } / { action: "loan-remove", id }
 
 async function post(request, response) {
@@ -64,6 +66,7 @@ async function post(request, response) {
     if (fyStart !== null && !(Number.isInteger(fyStart) && fyStart >= 2000 && fyStart <= 2100)) return response.status(400).json({ error: 'Say which financial year.' });
     return response.status(200).json(await loadYearReview({ fyStart }));
   }
+  if (body.action === 'transactions') return response.status(200).json(await listTransactions(body));
   if (body.action === 'ask') {
     const answer = await answerForDashboard(body.question);
     return response.status(answer.error ? 422 : 200).json(answer);

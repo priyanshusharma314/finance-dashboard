@@ -331,7 +331,16 @@
             </section>
             <section class="panel" id="activity">
               <div class="panel-head"><div><p class="eyebrow">Recent activity</p><h2>Transactions</h2></div><button class="button secondary" data-open="txDialog">+ Add transaction</button></div>
+              <form class="list-filters" id="listFilters" role="search">
+                <input type="search" id="listSearch" placeholder="Search a name or an amount" aria-label="Search transactions" autocomplete="off" maxlength="80" />
+                <select id="listMonth" aria-label="Month"><option value="">All months</option></select>
+                <select id="listCategory" aria-label="Category"><option value="">All categories</option></select>
+                <select id="listAccount" aria-label="Account"><option value="">All accounts</option></select>
+                <select id="listKind" aria-label="Money in or out"><option value="">In and out</option><option value="debit">Money out</option><option value="credit">Money in</option></select>
+              </form>
+              <p class="list-summary" id="listSummary" hidden></p>
               <div id="transactionsList"><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
+              <div class="list-foot"><button type="button" class="button secondary" id="listMore" hidden>Show more</button></div>
             </section>
             <section class="panel intl-panel" id="intl">
               <div class="panel-head"><div><p class="eyebrow"><span class="spark" aria-hidden="true">✦</span> International funds</p><h2>Open for investing</h2></div><p class="watch-total" id="intlTotal"></p></div>

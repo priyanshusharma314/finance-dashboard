@@ -21,9 +21,10 @@ function when(iso) {
   const day = istDay(iso);
   if (day === today) return `Today, ${time}`;
   if (day === yesterday) return `Yesterday, ${time}`;
-  return `${new Date(iso).toLocaleDateString('en-IN', { timeZone: IST, day: 'numeric', month: 'short' })}, ${time}`;
+  const date = new Date(iso);
+  return `${date.toLocaleDateString('en-IN', { timeZone: IST, day: 'numeric', month: 'short', ...(yearOf(date) !== yearOf(new Date()) ? { year: 'numeric' } : {}) })}, ${time}`;
 }
-const yearOf = (date) => date.toLocaleDateString('en-IN', { timeZone: IST, year: 'numeric' });
+function yearOf(date) { return date.toLocaleDateString('en-IN', { timeZone: IST, year: 'numeric' }); }
 // "31 Dec", or "31 Dec 2025" when it isn't this year.
 const shortDate = (iso) => {
   const date = new Date(iso);
@@ -457,19 +458,98 @@ function renderAccounts(data) {
   rise(list, animateNext);
 }
 
-function renderActivity(data) {
+const transactionRow = (t) => `<div class="transaction-row"><span class="transaction-icon ${t.kind === 'credit' ? 'in' : t.card ? 'card' : 'out'}">${t.kind === 'credit' ? '↙' : '↗'}</span><span class="transaction-name"><b>${esc(t.merchant)}</b><small${t.manualId ? ' class="wrap"' : ''}>${categoryTag(t)}${esc(t.fromStatement ? `${shortDate(t.receivedAt)} · from statement` : when(t.receivedAt))} · ${esc(accountName(t))}${t.aiRead ? ' · <span class="ai-read" title="This SMS was read by AI: check the amount">✦ read by AI</span>' : ''}${t.manualId ? ` · added by you · <button type="button" class="link-button" data-tx-remove="${esc(t.manualId)}">remove</button>` : ''}</small></span><strong class="${t.kind === 'credit' ? 'positive' : t.cardBill || ['investments', 'transfers'].includes(t.category) ? 'apart' : ''}">${t.kind === 'credit' ? '+' : '−'}${esc(money(t.amountPaise))}</strong></div>`;
+
+// The Transactions panel shows the newest payments as they come with the dashboard. Searching,
+// filtering or "Show more" switches it to the full list from the server (lib/list.js), a page at a time.
+const LIST_PAGE = 50;
+const listState = { rows: null, total: 0, more: false, sums: null, seq: 0 };
+let listAccounts = new Map();
+const accountKey = (a) => `${a.bank}|${a.accountHint ?? ''}|${a.card ? 1 : 0}`;
+
+function listFilter() {
+  const account = listAccounts.get($('#listAccount').value);
+  const filter = {
+    q: $('#listSearch').value.trim() || undefined,
+    month: $('#listMonth').value || undefined,
+    category: $('#listCategory').value || undefined,
+    kind: $('#listKind').value || undefined,
+    account: account ? { bank: account.bank, accountHint: account.accountHint ?? null, card: Boolean(account.card) } : undefined
+  };
+  return Object.values(filter).some((v) => v !== undefined) ? filter : null;
+}
+
+// The choices in the filters come from the data: months that have payments, accounts Kosh knows.
+function fillListFilters(data) {
+  const keep = (select, html) => { const value = select.value; select.innerHTML = html; if ([...select.options].some((o) => o.value === value)) select.value = value; };
+  keep($('#listMonth'), `<option value="">All months</option>${(data.txMonths ?? []).map((ym) => `<option value="${esc(ym)}">${esc(monthName(ym))}</option>`).join('')}`);
+  keep($('#listCategory'), `<option value="">All categories</option>${CATEGORIES.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join('')}<option value="cardbill">Card bill payments</option>`);
+  const accounts = (data.accounts ?? []).filter((a) => !a.fromStatements);
+  listAccounts = new Map(accounts.map((a) => [accountKey(a), a]));
+  keep($('#listAccount'), `<option value="">All accounts</option>${accounts.map((a) => `<option value="${esc(accountKey(a))}">${esc(accountName(a))}${a.card ? ' (card)' : ''}</option>`).join('')}`);
+}
+
+function drawList(data, { animate = false } = {}) {
   const list = $('#transactionsList');
-  list.innerHTML = data.recent.length
-    ? data.recent.map((t) => `<div class="transaction-row"><span class="transaction-icon ${t.kind === 'credit' ? 'in' : t.card ? 'card' : 'out'}">${t.kind === 'credit' ? '↙' : '↗'}</span><span class="transaction-name"><b>${esc(t.merchant)}</b><small${t.manualId ? ' class="wrap"' : ''}>${categoryTag(t)}${esc(t.fromStatement ? `${shortDate(t.receivedAt)} · from statement` : when(t.receivedAt))} · ${esc(accountName(t))}${t.aiRead ? ' · <span class="ai-read" title="This SMS was read by AI: check the amount">✦ read by AI</span>' : ''}${t.manualId ? ` · added by you · <button type="button" class="link-button" data-tx-remove="${esc(t.manualId)}">remove</button>` : ''}</small></span><strong class="${t.kind === 'credit' ? 'positive' : t.cardBill || ['investments', 'transfers'].includes(t.category) ? 'apart' : ''}">${t.kind === 'credit' ? '+' : '−'}${esc(money(t.amountPaise))}</strong></div>`).join('')
-    : empty('No transactions yet. They appear here as bank SMS arrive.');
-  // Hand-added payments that aren't among the newest above (an earlier date, or one a bank statement
-  // overrode) still need a way to be removed.
-  const shown = new Set(data.recent.map((t) => t.manualId).filter(Boolean));
-  const older = (data.manual ?? []).filter((m) => !shown.has(m.id));
+  const full = listState.rows !== null;
+  const rows = full ? listState.rows : data.recent;
+  const filter = listFilter();
+  ['#listSearch', '#listMonth', '#listCategory', '#listAccount', '#listKind'].forEach((id) => $(id).classList.toggle('on', Boolean($(id).value.trim())));
+  let html = rows.length
+    ? rows.map(transactionRow).join('')
+    : empty(filter ? 'Nothing matches. Try fewer filters or a shorter search.' : 'No transactions yet. They appear here as bank SMS arrive.');
+  // Hand-added payments that aren't among the newest (an earlier date, or one a bank statement
+  // overrode) still need a way to be removed. Shown with the unfiltered list only.
+  const shown = new Set(rows.map((t) => t.manualId).filter(Boolean));
+  const older = filter ? [] : (data.manual ?? []).filter((m) => !shown.has(m.id) && !(full && m.counted));
   if (older.length) {
-    list.innerHTML += `<div class="subhead"><h3>Added by you</h3></div>${older.map((m) => `<div class="diff-row"><span>${esc(shortDate(m.receivedAt))}</span><span>${esc(m.merchant)} · ${esc(accountName(m))}${m.counted ? '' : ' · not counted: your bank statement covers this date'}</span><strong>${m.kind === 'credit' ? '+' : '−'}${esc(money(m.amountPaise))} · <button type="button" class="link-button" data-tx-remove="${esc(m.id)}">remove</button></strong></div>`).join('')}`;
+    html += `<div class="subhead"><h3>Added by you</h3></div>${older.map((m) => `<div class="diff-row"><span>${esc(shortDate(m.receivedAt))}</span><span>${esc(m.merchant)} · ${esc(accountName(m))}${m.counted ? '' : ' · not counted: your bank statement covers this date'}</span><strong>${m.kind === 'credit' ? '+' : '−'}${esc(money(m.amountPaise))} · <button type="button" class="link-button" data-tx-remove="${esc(m.id)}">remove</button></strong></div>`).join('')}`;
   }
-  rise(list, animateNext);
+  list.innerHTML = html;
+  const summary = $('#listSummary');
+  summary.hidden = !full;
+  if (full) {
+    const { outPaise, inPaise, spendingPaise } = listState.sums;
+    const apart = outPaise - spendingPaise;
+    summary.innerHTML = `<span><b>${esc(String(listState.total))}</b> ${listState.total === 1 ? 'transaction' : 'transactions'}${filter ? '' : ' in all'}</span>`
+      + (outPaise ? `<span>out <b>−${esc(moneyRound(outPaise))}</b>${apart > 0 && spendingPaise > 0 ? ` (${esc(moneyRound(spendingPaise))} of it spending)` : apart > 0 ? ' (none of it spending)' : ''}</span>` : '')
+      + (inPaise ? `<span>in <b class="positive">+${esc(moneyRound(inPaise))}</b></span>` : '')
+      + `<button type="button" class="link-button" id="listClear">${filter ? 'Clear filters' : 'Show fewer'}</button>`;
+  }
+  const more = $('#listMore');
+  more.hidden = full ? !listState.more : data.recent.length < 25;
+  more.textContent = full && listState.more ? `Show more (${listState.total - listState.rows.length} left)` : 'Show more';
+  rise(list, animate);
+}
+
+// Fetch the full list for the filters as they stand. `append` adds the next page; otherwise what was
+// already loaded is fetched again (after a change elsewhere on the dashboard) or the list starts over.
+async function fetchList({ append = false, keep = false } = {}) {
+  const seq = ++listState.seq;
+  const loaded = listState.rows?.length ?? 0;
+  const list = $('#transactionsList');
+  list.classList.add('busy');
+  try {
+    const result = await postDashboard({ action: 'transactions', ...(listFilter() ?? {}), offset: append ? loaded : 0, limit: append ? LIST_PAGE : keep ? Math.max(LIST_PAGE, loaded) : LIST_PAGE });
+    if (!result || seq !== listState.seq) return;
+    listState.rows = append ? [...(listState.rows ?? []), ...result.rows] : result.rows;
+    listState.total = result.total;
+    listState.more = listState.rows.length < result.total;
+    listState.sums = { outPaise: result.outPaise, inPaise: result.inPaise, spendingPaise: result.spendingPaise };
+    const top = list.scrollTop;
+    drawList(lastData);
+    list.scrollTop = append || keep ? top : 0;
+  } catch (err) {
+    if (seq === listState.seq) toast(err.message);
+  } finally {
+    if (seq === listState.seq) list.classList.remove('busy');
+  }
+}
+
+function renderActivity(data) {
+  fillListFilters(data);
+  if (listState.rows !== null) { drawList(data); fetchList({ keep: true }); return; }
+  drawList(data, { animate: animateNext });
 }
 
 // --- Portfolio --------------------------------------------------------------------------------
@@ -1837,6 +1917,24 @@ $('#ppfDeposits').addEventListener('click', async (event) => {
     const result = await postDashboard({ action: 'ppf-deposit-remove', id: button.dataset.ppfDepositRemove });
     if (result) { toast(result.message); await load({ quiet: true }); }
   } catch (err) { toast(err.message); button.disabled = false; }
+});
+
+// --- Transactions: search, filters, more ---------------------------------------------------------
+let listTimer = null;
+const listChanged = () => {
+  if (!lastData) return;
+  // Back to the newest few when everything is cleared; otherwise ask the server.
+  if (!listFilter()) { listState.seq += 1; listState.rows = null; $('#transactionsList').classList.remove('busy'); drawList(lastData); $('#transactionsList').scrollTop = 0; return; }
+  fetchList();
+};
+$('#listSearch').addEventListener('input', () => { clearTimeout(listTimer); listTimer = setTimeout(listChanged, 300); });
+['#listMonth', '#listCategory', '#listAccount', '#listKind'].forEach((id) => $(id).addEventListener('change', listChanged));
+$('#listFilters').addEventListener('submit', (event) => { event.preventDefault(); clearTimeout(listTimer); listChanged(); });
+$('#listMore').addEventListener('click', () => { if (lastData) fetchList({ append: listState.rows !== null }); });
+$('#listSummary').addEventListener('click', (event) => {
+  if (!event.target.closest('#listClear')) return;
+  $('#listFilters').reset();
+  listChanged();
 });
 
 // --- Add a transaction by hand ------------------------------------------------------------------

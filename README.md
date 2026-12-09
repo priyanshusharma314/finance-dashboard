@@ -95,6 +95,15 @@ SBI Card ("Transaction Alert for SBI … Card"), Axis Bank ("INR … spent on cr
 
 Setup: paste the latest script and run `setup` in each Gmail account that receives card alerts. Card alerts are sent by every copy, including ones with `STATEMENTS_ONLY` = `yes`, so for an account that only gets card alerts (e.g. Axis's), create a copy with `DHAN_URL`, `DHAN_TOKEN` and `STATEMENTS_ONLY` = `yes`. The first run sends the last 6 months of alerts, then each new one. `listCardEmails` shows what the search finds and `showCardText` / `showCardStatementText` the text the dashboard reads from the newest alert / card statement email; running `resetCards` then `syncAll` re-sends alerts, which fills in an Axis limit that wasn't read the first time and picks up alerts from a card added to the search; if your bank's emails look different, set `CARD_QUERY` (Script properties); a new alert format also needs a pattern in `lib/card-alerts.js`.
 
+### The transaction list: search and filters
+
+The **Transactions** panel opens with the newest 25 payments. Type in the search box, pick a filter or tap **Show more** and it becomes the full list: every payment Kosh counts (SMS, card alerts, statement rows, ones you added by hand), newest first, 50 at a time (`lib/list.js`, `POST /api/dashboard { action: "transactions" }`).
+
+- **Search** matches words in the name or bank, or an amount in rupees ("blinkit", "595", "uber 248").
+- **Filters:** month, category (or card bill payments), account or card, and money in or out. They combine.
+- **The line above the list** gives how many matched and their totals: money out (and how much of it counts as spending) and money in. It covers everything that matched, not only the rows loaded.
+- **Category tags and remove links work in the list** as they do in the newest 25, and your filters stay in place afterwards.
+
 ### Adding a transaction by hand
 
 **+ Add transaction** in the Transactions panel is for cash, or a payment whose SMS or card alert never reached Kosh (`lib/manual.js`). It asks for money out or in, the amount, who it was to or from, the date, where it was paid from (Cash, or an account or card Kosh already knows) and, for money out, a category.
