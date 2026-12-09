@@ -95,6 +95,16 @@ SBI Card ("Transaction Alert for SBI … Card"), Axis Bank ("INR … spent on cr
 
 Setup: paste the latest script and run `setup` in each Gmail account that receives card alerts. Card alerts are sent by every copy, including ones with `STATEMENTS_ONLY` = `yes`, so for an account that only gets card alerts (e.g. Axis's), create a copy with `DHAN_URL`, `DHAN_TOKEN` and `STATEMENTS_ONLY` = `yes`. The first run sends the last 6 months of alerts, then each new one. `listCardEmails` shows what the search finds and `showCardText` / `showCardStatementText` the text the dashboard reads from the newest alert / card statement email; running `resetCards` then `syncAll` re-sends alerts, which fills in an Axis limit that wasn't read the first time and picks up alerts from a card added to the search; if your bank's emails look different, set `CARD_QUERY` (Script properties); a new alert format also needs a pattern in `lib/card-alerts.js`.
 
+### Adding a transaction by hand
+
+**+ Add transaction** in the Transactions panel is for cash, or a payment whose SMS or card alert never reached Kosh (`lib/manual.js`). It asks for money out or in, the amount, who it was to or from, the date, where it was paid from (Cash, or an account or card Kosh already knows) and, for money out, a category.
+
+- **Counted like any other payment** in spending, categories, budgets, the charts and the answers. It is stored with the SMS ones (`dhan:transactions`, source `manual`).
+- **Removable:** hand-added payments show "added by you" with a **remove** link. Ones with an earlier date are listed under **Added by you** below the recent list.
+- **Category:** the one you pick applies to that payment only. A category you set for the merchant (by tapping a tag) still wins.
+- **Bank statements:** a statement is the truth for its account and period, so a hand-added payment from that account on a date a statement covers is refused (add it as cash if it was cash). If a statement arrives later and has no matching row, the payment is marked "not counted".
+- **Don't add what Kosh already shows:** nothing checks for that, and it would be counted twice.
+
 ### Spending categories
 
 Every payment gets a category (Food & dining, Groceries, Travel, Bills, Rent & home, Shopping, Subscriptions, Health, Entertainment, Other). **Investments** (Groww, mutual funds, brokers) and **Transfers** (money sent to people) are kept apart and not counted as spending; card bill payments never are.

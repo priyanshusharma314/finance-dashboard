@@ -379,6 +379,10 @@ small { font-size: 12px; }
 .merchant-name, .transaction-name, .account-name { min-width: 0; }
 .merchant-name b, .transaction-name b, .account-name b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .merchant-name small, .transaction-name small, .account-name small { display: block; color: var(--faint); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A hand-added payment's line ends in its remove link, which must never be cut off. */
+.transaction-name small.wrap { white-space: normal; }
+.transaction-row .link-button, #transactionsList .diff-row .link-button { color: var(--muted); font-size: inherit; }
+#transactionsList .diff-row span:nth-child(2) { white-space: normal; }
 .merchant strong, .account-row strong, .transaction-row strong { font: 500 15px var(--display); letter-spacing: -.01em; font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; }
 .bank-icon, .transaction-icon {
   width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none;

@@ -47,7 +47,7 @@ const CATEGORIES = [
 ];
 const CATEGORY = new Map(CATEGORIES.map(([id, label, tag]) => [id, { label, tag }]));
 const categoryLabel = (id) => CATEGORY.get(id)?.label ?? 'Other';
-const SOURCE_TEXT = { you: 'set by you', rule: 'recognised from the name', ai: 'guessed by AI' };
+const SOURCE_TEXT = { you: 'set by you', picked: 'picked when you added it', rule: 'recognised from the name', ai: 'guessed by AI' };
 
 // A payment's category as a small tag; tapping it lets you change it for that merchant.
 function categoryTag(t) {
@@ -369,6 +369,7 @@ function renderMerchants(data) {
 // Where an account's balance comes from: "statement to 30 Nov + 3 SMS" or "SMS, 5 Dec 10:12".
 function balanceBasis(a) {
   if (a.card) return `credit card · from ${a.fromStatements ? 'statement emails' : 'email alerts'}`;
+  if (a.bank === 'Cash') return 'payments you added by hand · no balance kept';
   if (a.balancePaise === null) return 'no balance yet';
   const since = a.sinceBalance ? ` + ${a.sinceBalance} SMS since` : '';
   return a.balanceSource === 'statement' ? `statement to ${shortDate(a.balanceAt)}${since}` : `SMS balance, ${when(a.balanceAt)}${since}`;
@@ -459,8 +460,15 @@ function renderAccounts(data) {
 function renderActivity(data) {
   const list = $('#transactionsList');
   list.innerHTML = data.recent.length
-    ? data.recent.map((t) => `<div class="transaction-row"><span class="transaction-icon ${t.kind === 'credit' ? 'in' : t.card ? 'card' : 'out'}">${t.kind === 'credit' ? '↙' : '↗'}</span><span class="transaction-name"><b>${esc(t.merchant)}</b><small>${categoryTag(t)}${esc(t.fromStatement ? `${shortDate(t.receivedAt)} · from statement` : when(t.receivedAt))} · ${esc(accountName(t))}${t.aiRead ? ' · <span class="ai-read" title="This SMS was read by AI: check the amount">✦ read by AI</span>' : ''}</small></span><strong class="${t.kind === 'credit' ? 'positive' : t.cardBill || ['investments', 'transfers'].includes(t.category) ? 'apart' : ''}">${t.kind === 'credit' ? '+' : '−'}${esc(money(t.amountPaise))}</strong></div>`).join('')
+    ? data.recent.map((t) => `<div class="transaction-row"><span class="transaction-icon ${t.kind === 'credit' ? 'in' : t.card ? 'card' : 'out'}">${t.kind === 'credit' ? '↙' : '↗'}</span><span class="transaction-name"><b>${esc(t.merchant)}</b><small${t.manualId ? ' class="wrap"' : ''}>${categoryTag(t)}${esc(t.fromStatement ? `${shortDate(t.receivedAt)} · from statement` : when(t.receivedAt))} · ${esc(accountName(t))}${t.aiRead ? ' · <span class="ai-read" title="This SMS was read by AI: check the amount">✦ read by AI</span>' : ''}${t.manualId ? ` · added by you · <button type="button" class="link-button" data-tx-remove="${esc(t.manualId)}">remove</button>` : ''}</small></span><strong class="${t.kind === 'credit' ? 'positive' : t.cardBill || ['investments', 'transfers'].includes(t.category) ? 'apart' : ''}">${t.kind === 'credit' ? '+' : '−'}${esc(money(t.amountPaise))}</strong></div>`).join('')
     : empty('No transactions yet. They appear here as bank SMS arrive.');
+  // Hand-added payments that aren't among the newest above (an earlier date, or one a bank statement
+  // overrode) still need a way to be removed.
+  const shown = new Set(data.recent.map((t) => t.manualId).filter(Boolean));
+  const older = (data.manual ?? []).filter((m) => !shown.has(m.id));
+  if (older.length) {
+    list.innerHTML += `<div class="subhead"><h3>Added by you</h3></div>${older.map((m) => `<div class="diff-row"><span>${esc(shortDate(m.receivedAt))}</span><span>${esc(m.merchant)} · ${esc(accountName(m))}${m.counted ? '' : ' · not counted: your bank statement covers this date'}</span><strong>${m.kind === 'credit' ? '+' : '−'}${esc(money(m.amountPaise))} · <button type="button" class="link-button" data-tx-remove="${esc(m.id)}">remove</button></strong></div>`).join('')}`;
+  }
   rise(list, animateNext);
 }
 
@@ -1829,6 +1837,49 @@ $('#ppfDeposits').addEventListener('click', async (event) => {
     const result = await postDashboard({ action: 'ppf-deposit-remove', id: button.dataset.ppfDepositRemove });
     if (result) { toast(result.message); await load({ quiet: true }); }
   } catch (err) { toast(err.message); button.disabled = false; }
+});
+
+// --- Add a transaction by hand ------------------------------------------------------------------
+let txAccounts = [];
+function fillTxAccounts() {
+  const credit = $('#txKind').value === 'credit';
+  const keep = $('#txAccount').value;
+  // Money received goes to cash or a bank account, never a card. A card known only from statement
+  // emails has no alerts to sit beside, so it isn't offered.
+  txAccounts = (lastData?.accounts ?? []).filter((a) => !a.fromStatements && a.bank !== 'Cash' && !(credit && a.card));
+  $('#txAccount').innerHTML = `<option value="cash">Cash</option>${txAccounts.map((a, i) => `<option value="${i}">${esc(accountName(a))}${a.card ? ' (card)' : ''}</option>`).join('')}`;
+  if ([...$('#txAccount').options].some((o) => o.value === keep)) $('#txAccount').value = keep;
+  $('#txMerchantLabel').textContent = credit ? 'Received from' : 'Paid to';
+  $('#txAccountLabel').textContent = credit ? 'Received in' : 'Paid from';
+  $('#txCategoryField').hidden = credit;
+}
+document.querySelector('[data-open="txDialog"]').addEventListener('click', () => {
+  $('#txCategory').innerHTML = `<option value="auto">Automatic (from the name)</option>${CATEGORIES.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}${id === 'investments' || id === 'transfers' ? ' (not spending)' : ''}</option>`).join('')}`;
+  const today = istDay(new Date());
+  $('#txDate').value = today;
+  $('#txDate').max = today;
+  fillTxAccounts();
+});
+$('#txKind').addEventListener('change', fillTxAccounts);
+$('#txForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const picked = txAccounts[Number($('#txAccount').value)];
+  const credit = $('#txKind').value === 'credit';
+  saveWealth({
+    button: $('#txSubmit'),
+    error: $('#txError'),
+    busy: 'Adding…',
+    body: { action: 'tx-add', kind: $('#txKind').value, amountPaise: toPaise($('#txAmount').value), merchant: $('#txMerchant').value.trim(), date: $('#txDate').value, account: $('#txAccount').value === 'cash' || !picked ? 'cash' : { bank: picked.bank, accountHint: picked.accountHint ?? null, card: Boolean(picked.card) }, category: credit ? 'auto' : $('#txCategory').value }
+  });
+});
+$('#transactionsList').addEventListener('click', async (event) => {
+  const remove = event.target.closest('[data-tx-remove]');
+  if (!remove || !confirm('Remove this transaction? Only ones you added by hand can be removed.')) return;
+  remove.disabled = true;
+  try {
+    const result = await postDashboard({ action: 'tx-remove', id: remove.dataset.txRemove });
+    if (result) { toast(result.message); await load({ quiet: true }); }
+  } catch (err) { toast(err.message); remove.disabled = false; }
 });
 
 const fillLoan = (loan) => {

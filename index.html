@@ -330,7 +330,7 @@
               <p class="fine-print" id="watchNote"></p>
             </section>
             <section class="panel" id="activity">
-              <div class="panel-head"><div><p class="eyebrow">Recent activity</p><h2>Transactions</h2></div></div>
+              <div class="panel-head"><div><p class="eyebrow">Recent activity</p><h2>Transactions</h2></div><button class="button secondary" data-open="txDialog">+ Add transaction</button></div>
               <div id="transactionsList"><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
             </section>
             <section class="panel intl-panel" id="intl">
@@ -475,6 +475,30 @@
           <button type="submit" class="button primary" id="loanSubmit">Save</button>
         </div>
         <p class="fine-print">Only these figures are saved, not your loan account number.</p>
+      </form>
+    </dialog>
+
+    <dialog id="txDialog">
+      <form class="modal" id="txForm">
+        <p class="eyebrow">Transaction</p>
+        <h2>Add a transaction</h2>
+        <p class="modal-copy">For cash, or a payment whose SMS or card alert never reached Kosh. It counts in your totals like any other payment, and you can remove it again from the Transactions list.</p>
+        <div class="field-row">
+          <label class="field-label">Type<select id="txKind"><option value="debit">Money out</option><option value="credit">Money in</option></select></label>
+          <label class="field-label">Amount (₹)<input type="number" id="txAmount" min="0.01" max="100000000" step="0.01" inputmode="decimal" required /></label>
+        </div>
+        <label class="field-label"><span id="txMerchantLabel">Paid to</span><input type="text" id="txMerchant" minlength="2" maxlength="60" autocomplete="off" required /></label>
+        <div class="field-row">
+          <label class="field-label">Date<input type="date" id="txDate" required /></label>
+          <label class="field-label"><span id="txAccountLabel">Paid from</span><select id="txAccount"></select></label>
+        </div>
+        <label class="field-label" id="txCategoryField">Category<select id="txCategory"></select></label>
+        <p class="login-error" id="txError" role="alert"></p>
+        <div class="modal-actions">
+          <button type="button" class="button secondary" data-close>Cancel</button>
+          <button type="submit" class="button primary" id="txSubmit">Add</button>
+        </div>
+        <p class="fine-print">Don't add a payment Kosh already shows: it would be counted twice.</p>
       </form>
     </dialog>
 
