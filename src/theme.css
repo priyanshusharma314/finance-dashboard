@@ -420,8 +420,25 @@ small { font-size: 12px; }
 .list-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 8px; color: var(--muted); font-size: 13px; }
 .list-summary b { color: var(--text); font-weight: 500; }
 .list-summary .link-button { margin-left: auto; color: var(--muted); font-size: inherit; }
-.list-foot { display: flex; justify-content: center; margin-top: 12px; }
-.list-foot:has([hidden]) { margin-top: 0; }
+.list-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 18px; margin-top: 12px; }
+.list-foot .link-button { color: var(--muted); font-size: 13px; }
+.list-foot .link-button:disabled { opacity: .5; cursor: default; }
+.list-filters #listTag { grid-column: 1 / -1; }
+/* A payment's name opens its note; the note and tags sit on a line of their own under it. */
+.tx-name { display: block; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.tx-name:hover, .tx-name:focus-visible { text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; outline: none; }
+.transaction-name small.tx-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 5px; color: var(--muted); }
+.tx-note > span { font-style: italic; }
+.tag-chip { padding: 1px 8px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--gold) 32%, transparent); background: color-mix(in srgb, var(--gold) 9%, transparent); color: var(--gold); font: 500 11px/16px var(--label); cursor: pointer; transition: background .2s, border-color .2s; }
+.tag-chip:hover, .tag-chip[aria-pressed="true"] { background: color-mix(in srgb, var(--gold) 20%, transparent); border-color: color-mix(in srgb, var(--gold) 60%, transparent); }
+.tag-picks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.tag-picks:empty { display: none; }
+.field-label input::placeholder { color: var(--faint); text-transform: none; letter-spacing: 0; }
+/* Other assets, and the cash row's own line under My accounts. */
+.asset-row .account-name small { white-space: normal; }
+.asset-row .link-button { color: var(--muted); font-size: inherit; }
+.asset-row small .stale { color: var(--gold); }
+.accounts-head .button { align-self: center; }
 #transactionsList.busy { opacity: .55; transition: opacity .2s; }
 #transactionsList {
   max-height: 640px; overflow-y: auto; margin-right: -10px; padding-right: 10px;
@@ -514,6 +531,8 @@ small { font-size: 12px; }
 .cat-1 { background: var(--card); }
 .cat-2 { background: var(--positive); }
 .cat-3 { background: #b99ae8; }
+.cat-4 { background: #e8a87c; }
+.cat-5 { background: #7fb8d8; }
 .allocation-legend { display: flex; gap: 18px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin-bottom: 8px; }
 .allocation-legend b { color: var(--text); font-weight: 500; margin-left: 4px; }
 .allocation-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; }
@@ -1041,7 +1060,7 @@ button.cat-tag:active { transform: scale(.94); }
   .layout, .main-col, .side-col { display: contents; }
   .content { display: flex; flex-direction: column; gap: 16px; }
   .topbar { margin-bottom: 0; }
-  #top { order: 1; } #networth { order: 2; } #savings { order: 3; } #accounts { order: 4; } #upcoming { order: 5; } #loans { order: 6; } #watch { order: 7; }
+  #top { order: 1; } #networth { order: 2; } #savings { order: 3; } #accounts { order: 4; } #upcoming { order: 5; } #loans { order: 6; } #assets { order: 6; } #watch { order: 7; }
   #spending { order: 8; } #categories { order: 9; } .two-up { order: 10; } #activity { order: 11; } #investments { order: 12; } #intl { order: 13; } #epf { order: 14; } #ppf { order: 15; } #statements { order: 16; }
 }
 @media (max-width: 700px) {

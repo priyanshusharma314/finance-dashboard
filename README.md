@@ -99,21 +99,46 @@ Setup: paste the latest script and run `setup` in each Gmail account that receiv
 
 The **Transactions** panel opens with the newest 25 payments. Type in the search box, pick a filter or tap **Show more** and it becomes the full list: every payment Kosh counts (SMS, card alerts, statement rows, ones you added by hand), newest first, 50 at a time (`lib/list.js`, `POST /api/dashboard { action: "transactions" }`).
 
-- **Search** matches words in the name or bank, or an amount in rupees ("blinkit", "595", "uber 248").
-- **Filters:** month, category (or card bill payments), account or card, and money in or out. They combine.
+- **Search** matches words in the name, the bank, your note or a tag, or an amount in rupees ("blinkit", "595", "uber 248").
+- **Filters:** month, category (or card bill payments), account or card, money in or out, and a tag once you have used one. They combine.
 - **The line above the list** gives how many matched and their totals: money out (and how much of it counts as spending) and money in. It covers everything that matched, not only the rows loaded.
 - **Category tags and remove links work in the list** as they do in the newest 25, and your filters stay in place afterwards.
+- **Export as CSV** downloads everything the search and filters match (all payments when there are none) as a spreadsheet file: date, time, name, money out, money in, category, whether it counts as spending, account, where it came from, note and tags (`{ action: "export" }`). A name that would start a spreadsheet formula is written as plain text.
+
+### Notes and tags on a payment
+
+Tap a payment's name in the Transactions list to give it a **note** (up to 140 characters) and **tags** (up to six, separated by commas). They work on any payment: SMS, card alerts, statement rows and ones you added by hand (`lib/notes.js`, hash `dhan:tx:notes` keyed by payment id).
+
+- **Tags are tidied as you save:** lower case, words joined with a hyphen (`Goa trip` becomes `goa-trip`). Tags you have used before are offered as one-tap chips.
+- **Finding them:** a tag on a row narrows the list to that tag, the tag filter does the same, and the search box matches note text.
+- **They follow the payment:** editing a hand-added payment keeps them, and when its SMS takes its place they move to the SMS. Removing the payment removes them.
+- **They stay in Kosh:** notes and tags are never part of what is sent to Gemini.
 
 ### Adding a transaction by hand
 
 **+ Add transaction** in the Transactions panel is for cash, or a payment whose SMS or card alert never reached Kosh (`lib/manual.js`). It asks for money out or in, the amount, who it was to or from, the date, where it was paid from (Cash, or an account or card Kosh already knows) and, for money out, a category.
 
 - **Counted like any other payment** in spending, categories, budgets, the charts and the answers. It is stored with the SMS ones (`dhan:transactions`, source `manual`).
-- **Removable:** hand-added payments show "added by you" with a **remove** link. Ones with an earlier date are listed under **Added by you** below the recent list.
-- **Category:** the one you pick applies to that payment only. A category you set for the merchant (by tapping a tag) still wins.
+- **Editable and removable:** hand-added payments show "added by you" with **edit** and **remove** links. Edit opens the same form to correct the amount, name, date, account or direction; the payment keeps its note and tags, and the same double-counting check applies. Ones with an earlier date are listed under **Added by you** below the recent list.
+- **Category:** the one you pick applies to that payment only. When adding, a category you set for the merchant (by tapping a tag) still wins; a category you change while editing is filed for that payment alone and wins over the merchant's.
 - **From WhatsApp or Ask Kosh:** send “spent 250 cash on chai”, “paid 1,200 to the tailor from hdfc yesterday” or “got 500 from a friend”. It is cash unless you name a bank or card Kosh knows. The reply says what was saved and how it was filed, and “undo” removes the last one added this way within a day. Gemini reads the message; without it, the plain form “spent/paid/got <amount> …” still works, as cash.
 - **Bank statements:** a statement is the truth for its account and period, so a hand-added payment from that account on a date a statement covers is refused (add it as cash if it was cash). If a statement arrives later and has no matching row, the payment is marked "not counted".
 - **Not counted twice:** adding a payment Kosh seems to have already (same account, direction and amount within a day) is refused unless you tick **Add it anyway**. And when the SMS or card alert for a hand-added payment arrives later (same account and amount, within two days), the alert takes its place and keeps the category you picked. Cash has no alerts, so only an identical entry sent again within two minutes is refused.
+
+### Cash in hand
+
+**Set cash in hand** under My accounts takes the cash you have right now (`lib/wealth.js`, key `dhan:cash`). From that moment Kosh keeps the figure current and counts it in your net worth:
+
+- **Cash payments you add** after that take from it, and cash you record as received adds to it.
+- **Cash taken out of the bank** after that (an alert naming an ATM or a cash withdrawal) adds to it, and is filed under Transfers instead of spending, so the cash you then spend is not counted twice. Withdrawals from before you set the balance stay as they were.
+- **A cash payment dated before you counted** does not change the balance: the count already reflects it.
+- **Recount cash** any time to correct it; **Stop keeping it** goes back to no balance, and withdrawals are filed as before.
+
+HDFC-style ATM alerts ("Rs.2000 withdrawn from HDFC Bank Card x1234 at ATM ...") are now read as a debit named "ATM withdrawal". Other banks' withdrawal alerts are recognised only if the name Kosh reads from them mentions ATM or a cash withdrawal.
+
+### Other assets
+
+**+ Add asset** in the Other assets panel is for anything Kosh can't see in your alerts: a fixed deposit, gold, property, a vehicle, savings kept elsewhere. Each has a name, a type, what it is worth and the date that value is as on (`dhan:assets`). It counts in your net worth at that value until you edit it; Kosh does not add interest or track prices, and flags a value more than three months old. Open questions sent to Gemini see only each asset's type and value, not the name you gave it.
 
 ### Spending categories
 
@@ -158,6 +183,14 @@ In the side column (`lib/alerts.js`, part of `GET /api/dashboard`), worked out f
 - **Alerts** (last 45 days): a new repeating charge, a price rise, the same charge twice within 10 minutes (same merchant, amount and account; ₹100 and up; SMS only, since statements have no time of day), and a payment at least 3× and ₹1,000 more than the usual for a merchant you've paid 4+ times in the past year.
 - The daily email lists alerts from the last 24 hours under "Worth a look".
 - ✕ hides an alert, or marks a repeating charge as not a subscription (`POST /api/dashboard {action:"hide", id}`; kept in `dhan:watch:hidden`). "Show again" brings everything back.
+
+### Weekly summary on WhatsApp
+
+On Monday morning the daily run (`api/daily-digest.js`, 07:30 IST) also sends last week's summary through the Kosh bot (`lib/weekly.js`): spending from Monday to Sunday against the week before, the top three categories, the biggest payment, money in, and what was kept apart from spending. It is sent once a week.
+
+- **Delivery follows the bot's alert rules** (`lib/whatsapp.js`): a normal message if you wrote to the bot in the last 24 hours, the approved template if `WHATSAPP_ALERT_TEMPLATE` is set, and otherwise it waits and arrives ahead of the bot's next reply to you.
+- **On request:** send the bot "weekly summary", or ask the same in Ask Kosh.
+- **Checking it:** `/api/daily-digest?weekly=preview` (with the cron secret) returns the text without sending; `?weekly=1` sends it on any day.
 
 ### EPF (provident fund) and the Kosh WhatsApp bot
 

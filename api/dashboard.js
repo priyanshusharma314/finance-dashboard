@@ -5,11 +5,12 @@ import { setBudget } from '../lib/budgets.js';
 import { CATEGORY_IDS, PAYMENT_ID, setOverride, setSingle } from '../lib/categories.js';
 import { EPF_KEY, epfReply, ingestEpf, removeEpf } from '../lib/epf.js';
 import { setIntlWatch } from '../lib/intl.js';
-import { addManual, removeManual } from '../lib/manual.js';
-import { listTransactions } from '../lib/list.js';
+import { addManual, editManual, removeManual } from '../lib/manual.js';
+import { exportCsv, listTransactions } from '../lib/list.js';
+import { setNote } from '../lib/notes.js';
 import { loadYearReview } from '../lib/review.js';
 import { guessPendingCategories, loadSummary } from '../lib/statements.js';
-import { addPpfDeposit, removeLoan, removePpf, removePpfDeposit, setLoan, setPpf } from '../lib/wealth.js';
+import { addPpfDeposit, removeAsset, removeCash, removeLoan, removePpf, removePpfDeposit, setAsset, setCash, setLoan, setPpf } from '../lib/wealth.js';
 
 // GET   everything the dashboard shows
 // POST  { merchant, category }  file every payment to this merchant (past and future) under a category;
@@ -29,7 +30,12 @@ import { addPpfDeposit, removeLoan, removePpf, removePpfDeposit, setLoan, setPpf
 //       { action: "intl-watch", code, on }  star or unstar an international fund; alerts then cover starred funds (lib/intl.js)
 //       { action: "tx-add", kind, amountPaise, merchant, date, account?, category?, force? }  add a payment by hand (lib/manual.js);
 //                               account is "cash" or { bank, accountHint, card }; one Kosh seems to have already is refused unless force. { action: "tx-remove", id } takes it out again.
-//       { action: "transactions", q?, month?, category?, kind?, account?, offset?, limit? }  the full list, filtered, a page at a time (lib/list.js)
+//       { action: "tx-edit", id, kind, amountPaise, merchant, date, account?, category?, force? }  correct a hand-added payment; category left out keeps how it is filed
+//       { action: "tx-note", id, note, tags }  a note and tags on any one payment (lib/notes.js); both empty clears them
+//       { action: "transactions", q?, month?, category?, kind?, account?, tag?, offset?, limit? }  the full list, filtered, a page at a time (lib/list.js)
+//       { action: "export", ...the same filters }  what they match as { csv, filename, count }
+//       { action: "asset", id?, name, kind, valuePaise, asOf? } / { action: "asset-remove", id }  something else you own, counted in net worth (lib/wealth.js)
+//       { action: "cash", balancePaise } / { action: "cash-remove" }  the cash you have in hand now; Kosh keeps it current from there
 //       { action: "loan", id?, lender, kind, outstandingPaise, asOf, ratePct, emiPaise, emiDay } / { action: "loan-remove", id }
 
 async function post(request, response) {
@@ -56,7 +62,7 @@ async function post(request, response) {
     await removeEpf(body.key);
     return response.status(200).json({ ok: true });
   }
-  const wealth = { budget: setBudget, ppf: setPpf, 'ppf-deposit': addPpfDeposit, 'ppf-deposit-remove': (b) => removePpfDeposit(b.id), 'ppf-remove': removePpf, loan: setLoan, 'loan-remove': (b) => removeLoan(b.id), 'intl-watch': setIntlWatch, 'tx-add': addManual, 'tx-remove': (b) => removeManual(b.id) }[body.action];
+  const wealth = { budget: setBudget, ppf: setPpf, 'ppf-deposit': addPpfDeposit, 'ppf-deposit-remove': (b) => removePpfDeposit(b.id), 'ppf-remove': removePpf, loan: setLoan, 'loan-remove': (b) => removeLoan(b.id), 'intl-watch': setIntlWatch, 'tx-add': addManual, 'tx-edit': editManual, 'tx-remove': (b) => removeManual(b.id), 'tx-note': setNote, asset: setAsset, 'asset-remove': (b) => removeAsset(b.id), cash: setCash, 'cash-remove': removeCash }[body.action];
   if (wealth) {
     const result = await wealth(body);
     return response.status(result.error ? 400 : 200).json(result);
@@ -67,6 +73,7 @@ async function post(request, response) {
     return response.status(200).json(await loadYearReview({ fyStart }));
   }
   if (body.action === 'transactions') return response.status(200).json(await listTransactions(body));
+  if (body.action === 'export') return response.status(200).json(await exportCsv(body));
   if (body.action === 'ask') {
     const answer = await answerForDashboard(body.question);
     return response.status(answer.error ? 422 : 200).json(answer);

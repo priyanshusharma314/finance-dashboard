@@ -136,7 +136,8 @@ function renderSplit(data) {
 }
 
 function renderMetrics(data) {
-  const withBalance = data.accounts.filter((a) => a.balancePaise !== null);
+  // Bank accounts only: cash in hand has its own row under My accounts.
+  const withBalance = data.accounts.filter((a) => a.balancePaise !== null && a.bank !== 'Cash');
   if (withBalance.length) {
     countTo($('#balanceValue'), withBalance.reduce((s, a) => s + a.balancePaise, 0), moneyRound);
     $('#balanceNote').textContent = withBalance.length === 1
@@ -370,7 +371,10 @@ function renderMerchants(data) {
 // Where an account's balance comes from: "statement to 30 Nov + 3 SMS" or "SMS, 5 Dec 10:12".
 function balanceBasis(a) {
   if (a.card) return `credit card · from ${a.fromStatements ? 'statement emails' : 'email alerts'}`;
-  if (a.bank === 'Cash') return 'payments you added by hand · no balance kept';
+  if (a.bank === 'Cash') {
+    if (a.balanceSource !== 'set') return 'payments you added by hand · no balance kept';
+    return `counted ${when(a.balanceAt)}${a.sinceBalance ? ` · ${a.sinceBalance} change${a.sinceBalance === 1 ? '' : 's'} since` : ''}${a.balancePaise < 0 ? ' · below zero: count it again' : ''}`;
+  }
   if (a.balancePaise === null) return 'no balance yet';
   const since = a.sinceBalance ? ` + ${a.sinceBalance} SMS since` : '';
   return a.balanceSource === 'statement' ? `statement to ${shortDate(a.balanceAt)}${since}` : `SMS balance, ${when(a.balanceAt)}${since}`;
@@ -455,10 +459,16 @@ function renderAccounts(data) {
   list.innerHTML = banks.length
     ? banks.map((a) => `<div class="account-row">${bankMark(a.bank)}<span class="account-name"><b>${esc(accountName(a))}</b><small>This month −${esc(moneyRound(a.spentPaise))} · +${esc(moneyRound(a.receivedPaise))}</small><small>${esc(balanceBasis(a))}</small></span><strong>${a.balancePaise !== null ? esc(money(a.balancePaise)) : '—'}</strong></div>`).join('')
     : empty('Accounts appear here after their first SMS alert or bank statement.');
+  $('#cashOpen').textContent = data.cashKept ? 'Recount cash' : 'Set cash in hand';
   rise(list, animateNext);
 }
 
-const transactionRow = (t) => `<div class="transaction-row"><span class="transaction-icon ${t.kind === 'credit' ? 'in' : t.card ? 'card' : 'out'}">${t.kind === 'credit' ? '↙' : '↗'}</span><span class="transaction-name"><b>${esc(t.merchant)}</b><small${t.manualId ? ' class="wrap"' : ''}>${categoryTag(t)}${esc(t.fromStatement ? `${shortDate(t.receivedAt)} · from statement` : when(t.receivedAt))} · ${esc(accountName(t))}${t.aiRead ? ' · <span class="ai-read" title="This SMS was read by AI: check the amount">✦ read by AI</span>' : ''}${t.manualId ? ` · added by you · <button type="button" class="link-button" data-tx-remove="${esc(t.manualId)}">remove</button>` : ''}</small></span><strong class="${t.kind === 'credit' ? 'positive' : t.cardBill || ['investments', 'transfers'].includes(t.category) ? 'apart' : ''}">${t.kind === 'credit' ? '+' : '−'}${esc(money(t.amountPaise))}</strong></div>`;
+// Ids a note can hang on (the same shapes as lib/categories.js PAYMENT_ID).
+const PAYMENT_ID = /^(?:[a-f0-9]{64}|manual:[a-f0-9]{16}|statement:[A-Za-z0-9 :.\-]{1,80})$/;
+const noteLine = (t) => (t.note || t.tags?.length
+  ? `<small class="tx-note">${t.note ? `<span>${esc(t.note)}</span>` : ''}${(t.tags ?? []).map((tag) => `<button type="button" class="tag-chip" data-tag="${esc(tag)}" title="Show payments tagged ${esc(tag)}">#${esc(tag)}</button>`).join('')}</small>`
+  : '');
+const transactionRow = (t) => `<div class="transaction-row"><span class="transaction-icon ${t.kind === 'credit' ? 'in' : t.card ? 'card' : 'out'}">${t.kind === 'credit' ? '↙' : '↗'}</span><span class="transaction-name"><b>${t.id && PAYMENT_ID.test(t.id) ? `<button type="button" class="tx-name" data-tx-note="${esc(t.id)}" title="Add a note or tags">${esc(t.merchant)}</button>` : esc(t.merchant)}</b><small${t.manualId ? ' class="wrap"' : ''}>${categoryTag(t)}${esc(t.fromStatement ? `${shortDate(t.receivedAt)} · from statement` : when(t.receivedAt))} · ${esc(accountName(t))}${t.aiRead ? ' · <span class="ai-read" title="This SMS was read by AI: check the amount">✦ read by AI</span>' : ''}${t.manualId ? ` · added by you · <button type="button" class="link-button" data-tx-edit="${esc(t.manualId)}">edit</button> · <button type="button" class="link-button" data-tx-remove="${esc(t.manualId)}">remove</button>` : ''}</small>${noteLine(t)}</span><strong class="${t.kind === 'credit' ? 'positive' : t.cardBill || ['investments', 'transfers'].includes(t.category) ? 'apart' : ''}">${t.kind === 'credit' ? '+' : '−'}${esc(money(t.amountPaise))}</strong></div>`;
 
 // The Transactions panel shows the newest payments as they come with the dashboard. Searching,
 // filtering or "Show more" switches it to the full list from the server (lib/list.js), a page at a time.
@@ -474,6 +484,7 @@ function listFilter() {
     month: $('#listMonth').value || undefined,
     category: $('#listCategory').value || undefined,
     kind: $('#listKind').value || undefined,
+    tag: $('#listTag').value || undefined,
     account: account ? { bank: account.bank, accountHint: account.accountHint ?? null, card: Boolean(account.card) } : undefined
   };
   return Object.values(filter).some((v) => v !== undefined) ? filter : null;
@@ -486,6 +497,9 @@ function fillListFilters(data) {
   keep($('#listCategory'), `<option value="">All categories</option>${CATEGORIES.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join('')}<option value="cardbill">Card bill payments</option>`);
   const accounts = (data.accounts ?? []).filter((a) => !a.fromStatements);
   listAccounts = new Map(accounts.map((a) => [accountKey(a), a]));
+  const tags = data.txTags ?? [];
+  keep($('#listTag'), `<option value="">All tags</option>${tags.map((tag) => `<option value="${esc(tag)}">#${esc(tag)}</option>`).join('')}`);
+  $('#listTag').hidden = !tags.length;
   keep($('#listAccount'), `<option value="">All accounts</option>${accounts.map((a) => `<option value="${esc(accountKey(a))}">${esc(accountName(a))}${a.card ? ' (card)' : ''}</option>`).join('')}`);
 }
 
@@ -494,7 +508,7 @@ function drawList(data, { animate = false } = {}) {
   const full = listState.rows !== null;
   const rows = full ? listState.rows : data.recent;
   const filter = listFilter();
-  ['#listSearch', '#listMonth', '#listCategory', '#listAccount', '#listKind'].forEach((id) => $(id).classList.toggle('on', Boolean($(id).value.trim())));
+  ['#listSearch', '#listMonth', '#listCategory', '#listAccount', '#listKind', '#listTag'].forEach((id) => $(id).classList.toggle('on', Boolean($(id).value.trim())));
   let html = rows.length
     ? rows.map(transactionRow).join('')
     : empty(filter ? 'Nothing matches. Try fewer filters or a shorter search.' : 'No transactions yet. They appear here as bank SMS arrive.');
@@ -503,7 +517,7 @@ function drawList(data, { animate = false } = {}) {
   const shown = new Set(rows.map((t) => t.manualId).filter(Boolean));
   const older = filter ? [] : (data.manual ?? []).filter((m) => !shown.has(m.id) && !(full && m.counted));
   if (older.length) {
-    html += `<div class="subhead"><h3>Added by you</h3></div>${older.map((m) => `<div class="diff-row"><span>${esc(shortDate(m.receivedAt))}</span><span>${esc(m.merchant)} · ${esc(accountName(m))}${m.counted ? '' : ' · not counted: your bank statement covers this date'}</span><strong>${m.kind === 'credit' ? '+' : '−'}${esc(money(m.amountPaise))} · <button type="button" class="link-button" data-tx-remove="${esc(m.id)}">remove</button></strong></div>`).join('')}`;
+    html += `<div class="subhead"><h3>Added by you</h3></div>${older.map((m) => `<div class="diff-row"><span>${esc(shortDate(m.receivedAt))}</span><span>${esc(m.merchant)} · ${esc(accountName(m))}${m.counted ? '' : ' · not counted: your bank statement covers this date'}</span><strong>${m.kind === 'credit' ? '+' : '−'}${esc(money(m.amountPaise))} · <button type="button" class="link-button" data-tx-edit="${esc(m.id)}">edit</button> · <button type="button" class="link-button" data-tx-remove="${esc(m.id)}">remove</button></strong></div>`).join('')}`;
   }
   list.innerHTML = html;
   const summary = $('#listSummary');
@@ -1410,7 +1424,7 @@ function renderNetWorth() {
   };
   head.onpointerleave = () => readout(series.length - 1);
 
-  const own = [['Bank accounts', w.assets.bank], ['Investments', w.assets.investments], ['EPF', w.assets.epf], ['PPF', w.assets.ppf]].filter(([, v]) => v > 0);
+  const own = [['Bank accounts', w.assets.bank], ['Cash', w.assets.cash], ['Investments', w.assets.investments], ['EPF', w.assets.epf], ['PPF', w.assets.ppf], ['Other assets', w.assets.other]].filter(([, v]) => v > 0);
   $('#worthOwnTotal').textContent = moneyRound(w.assetsPaise);
   $('#worthBar').innerHTML = own.map(([label, v], i) => `<span class="cat-${i}" data-grow data-delay="${200 + i * 90}" data-pct="${((v / (w.assetsPaise || 1)) * 100).toFixed(2)}" title="${esc(label)}"></span>`).join('');
   grow($('#worthBar'), animateNext);
@@ -1574,7 +1588,7 @@ function renderUpcoming(data) {
     return `<div class="upcoming-row${i.direction === 'in' ? ' incoming' : ''}"><span class="date-chip"><b>${d.toLocaleDateString('en-IN', { timeZone: IST, day: 'numeric' })}</b><small>${esc(d.toLocaleDateString('en-IN', { timeZone: IST, month: 'short' }))}</small></span>${icon}<span class="watch-name"><b>${esc(i.kind)} · ${esc(i.merchant)}</b><small>${esc(i.basis)}</small></span><span class="watch-amount"><b class="figure${i.direction === 'in' ? ' positive' : ''}">${i.direction === 'in' ? '+' : ''}${i.approx ? '~' : ''}${esc(moneyRound(i.amountPaise))}</b>${tags.join('')}</span></div>`;
   }).join('') : empty('Kosh learns when your SIPs, EMIs, rent and bills usually go out once it has seen them two months running.');
   rise($('#upcomingList'), animateNext);
-  const banks = (data.accounts ?? []).filter((a) => !a.card && Number.isFinite(a.balancePaise));
+  const banks = (data.accounts ?? []).filter((a) => !a.card && a.bank !== 'Cash' && Number.isFinite(a.balancePaise));
   const balance = banks.reduce((s, a) => s + a.balancePaise, 0);
   const notes = [];
   if (banks.length && out.length) {
@@ -1612,6 +1626,26 @@ function renderLoans(data) {
     </article>`;
   }).join('');
   rise($('#loanList'), animateNext);
+}
+
+// --- Other assets -------------------------------------------------------------------------------
+const ASSET_KIND = { fd: 'Fixed deposit', gold: 'Gold', property: 'Property', vehicle: 'Vehicle', savings: 'Savings elsewhere', other: 'Other' };
+function renderAssets(data) {
+  const assets = data.otherAssets ?? [];
+  const list = $('#assetList');
+  if (!assets.length) {
+    list.innerHTML = empty('Add what Kosh can’t see in your alerts, like a fixed deposit, gold or property, and it counts in your net worth.');
+    $('#assetNote').textContent = '';
+    return;
+  }
+  const today = istDay(new Date());
+  list.innerHTML = assets.map((a) => {
+    const old = a.asOf && dayMs(today) - dayMs(a.asOf) > 90 * 864e5;
+    return `<div class="account-row asset-row">${logoTile(a.name)}<span class="account-name"><b>${esc(a.name)}</b><small>${esc(ASSET_KIND[a.kind] ?? 'Other')}${a.asOf ? ` · as on ${esc(ymdDate(a.asOf))}` : ''}${old ? ' · <span class="stale">over 3 months old</span>' : ''}</small><small><button type="button" class="link-button" data-asset-edit="${esc(a.id)}">Edit</button> · <button type="button" class="link-button" data-asset-remove="${esc(a.id)}">Remove</button></small></span><strong>${esc(moneyRound(a.valuePaise))}</strong></div>`;
+  }).join('');
+  const total = assets.reduce((sum, a) => sum + a.valuePaise, 0);
+  $('#assetNote').textContent = `${assets.length > 1 ? `Together ${moneyRound(total)}. ` : ''}Kosh can’t see these, so each stays at the value you entered until you change it.`;
+  rise(list, animateNext);
 }
 
 // --- PPF ----------------------------------------------------------------------------------------
@@ -1659,6 +1693,7 @@ function render(data) {
   renderEpf(data);
   renderPpf(data);
   renderLoans(data);
+  renderAssets(data);
   renderUpcoming(data);
   renderSavings(data);
   renderReviewBanner(data);
@@ -1928,7 +1963,35 @@ const listChanged = () => {
   fetchList();
 };
 $('#listSearch').addEventListener('input', () => { clearTimeout(listTimer); listTimer = setTimeout(listChanged, 300); });
-['#listMonth', '#listCategory', '#listAccount', '#listKind'].forEach((id) => $(id).addEventListener('change', listChanged));
+['#listMonth', '#listCategory', '#listAccount', '#listKind', '#listTag'].forEach((id) => $(id).addEventListener('change', listChanged));
+// A tag on a row narrows the list to that tag.
+$('#transactionsList').addEventListener('click', (event) => {
+  const chip = event.target.closest('.tag-chip[data-tag]');
+  if (!chip || ![...$('#listTag').options].some((o) => o.value === chip.dataset.tag)) return;
+  $('#listTag').value = chip.dataset.tag;
+  listChanged();
+});
+// What the search and filters show (everything, when there are none) as a CSV file.
+$('#listExport').addEventListener('click', async () => {
+  const button = $('#listExport');
+  button.disabled = true;
+  button.textContent = 'Exporting…';
+  try {
+    const result = await postDashboard({ action: 'export', ...(listFilter() ?? {}) });
+    if (!result) return;
+    if (!result.count) { toast('Nothing to export.'); return; }
+    const url = URL.createObjectURL(new Blob([result.csv], { type: 'text/csv;charset=utf-8' }));
+    const link = Object.assign(document.createElement('a'), { href: url, download: result.filename });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast(`Exported ${result.count} transaction${result.count === 1 ? '' : 's'}`);
+  } catch (err) { toast(err.message); } finally {
+    button.disabled = false;
+    button.textContent = 'Export as CSV';
+  }
+});
 $('#listFilters').addEventListener('submit', (event) => { event.preventDefault(); clearTimeout(listTimer); listChanged(); });
 $('#listMore').addEventListener('click', () => { if (lastData) fetchList({ append: listState.rows !== null }); });
 $('#listSummary').addEventListener('click', (event) => {
@@ -1953,25 +2016,49 @@ function fillTxAccounts() {
 }
 // Offered only after Kosh says it seems to have the payment already.
 const hideTxForce = () => { $('#txForceField').hidden = true; $('#txForce').checked = false; };
-document.querySelector('[data-open="txDialog"]').addEventListener('click', () => {
+const TX_COPY = $('#txCopy').textContent;
+// How the payment being edited is filed for itself alone ("auto" when the name decides). The form's
+// category is only sent when you change it, so an edit never refiles a payment by accident.
+let txCategoryWas = 'auto';
+// The form as a blank "Add", or filled from a hand-added payment to correct it.
+function setTxForm(t = null) {
+  $('#txTitle').textContent = t ? 'Edit transaction' : 'Add a transaction';
+  $('#txCopy').textContent = t ? 'Correct anything about this payment. Its note and tags stay with it.' : TX_COPY;
+  $('#txSubmit').textContent = t ? 'Save' : 'Add';
+  $('#txId').value = t?.id ?? '';
   $('#txCategory').innerHTML = `<option value="auto">Automatic (from the name)</option>${CATEGORIES.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}${id === 'investments' || id === 'transfers' ? ' (not spending)' : ''}</option>`).join('')}`;
   const today = istDay(new Date());
-  $('#txDate').value = today;
   $('#txDate').max = today;
+  $('#txDate').value = t ? istDay(t.receivedAt) : today;
+  $('#txKind').value = t?.kind ?? 'debit';
+  $('#txAmount').value = t ? fromPaise(t.amountPaise) : '';
+  $('#txMerchant').value = t?.merchant ?? '';
   hideTxForce();
   fillTxAccounts();
-});
+  if (t) {
+    const at = txAccounts.findIndex((a) => a.bank === t.bank && Boolean(a.card) === Boolean(t.card) && (!a.accountHint || !t.accountHint || a.accountHint.endsWith(t.accountHint) || t.accountHint.endsWith(a.accountHint)));
+    $('#txAccount').value = t.bank === 'Cash' || at < 0 ? 'cash' : String(at);
+  }
+  txCategoryWas = t && ['once', 'picked'].includes(t.categorySource) && CATEGORY.has(t.category) ? t.category : 'auto';
+  $('#txCategory').value = txCategoryWas;
+}
+// A payment by its id, from whatever the panel is showing.
+const findTx = (id) => [...(listState.rows ?? []), ...(lastData?.recent ?? []), ...(lastData?.manual ?? [])].find((t) => t.id === id) ?? null;
+document.querySelector('[data-open="txDialog"]').addEventListener('click', () => setTxForm(null));
 $('#txKind').addEventListener('change', fillTxAccounts);
 $('#txForm').addEventListener('submit', async (event) => {
   event.preventDefault();
   const picked = txAccounts[Number($('#txAccount').value)];
   const credit = $('#txKind').value === 'credit';
   const button = $('#txSubmit');
+  const id = $('#txId').value;
+  // Editing: the category goes along only if you changed it.
+  const category = credit ? 'auto' : $('#txCategory').value;
   button.disabled = true;
-  button.textContent = 'Adding…';
+  button.textContent = id ? 'Saving…' : 'Adding…';
   $('#txError').textContent = '';
   try {
-    const result = await postDashboard({ action: 'tx-add', kind: $('#txKind').value, amountPaise: toPaise($('#txAmount').value), merchant: $('#txMerchant').value.trim(), date: $('#txDate').value, account: $('#txAccount').value === 'cash' || !picked ? 'cash' : { bank: picked.bank, accountHint: picked.accountHint ?? null, card: Boolean(picked.card) }, category: credit ? 'auto' : $('#txCategory').value, force: $('#txForce').checked });
+    const result = await postDashboard({ action: id ? 'tx-edit' : 'tx-add', ...(id ? { id } : {}), kind: $('#txKind').value, amountPaise: toPaise($('#txAmount').value), merchant: $('#txMerchant').value.trim(), date: $('#txDate').value, account: $('#txAccount').value === 'cash' || !picked ? 'cash' : { bank: picked.bank, accountHint: picked.accountHint ?? null, card: Boolean(picked.card) }, ...(id && !credit && category === txCategoryWas ? {} : { category }), force: $('#txForce').checked });
     $('#txDialog').close();
     if (result) { toast(result.message); await load({ quiet: true }); }
   } catch (err) {
@@ -1979,11 +2066,22 @@ $('#txForm').addEventListener('submit', async (event) => {
     if (err.data?.duplicate) $('#txForceField').hidden = false;
   } finally {
     button.disabled = false;
-    button.textContent = 'Add';
+    button.textContent = id ? 'Save' : 'Add';
   }
 });
 ['#txKind', '#txAmount', '#txDate', '#txAccount'].forEach((id) => $(id).addEventListener('change', hideTxForce));
 $('#transactionsList').addEventListener('click', async (event) => {
+  const edit = event.target.closest('[data-tx-edit]');
+  if (edit) {
+    const t = findTx(edit.dataset.txEdit);
+    if (!t) return;
+    const dialog = $('#txDialog');
+    dialog.querySelector('form').reset();
+    $('#txError').textContent = '';
+    setTxForm(t);
+    dialog.showModal();
+    return;
+  }
   const remove = event.target.closest('[data-tx-remove]');
   if (!remove || !confirm('Remove this transaction? Only ones you added by hand can be removed.')) return;
   remove.disabled = true;
@@ -1991,6 +2089,98 @@ $('#transactionsList').addEventListener('click', async (event) => {
     const result = await postDashboard({ action: 'tx-remove', id: remove.dataset.txRemove });
     if (result) { toast(result.message); await load({ quiet: true }); }
   } catch (err) { toast(err.message); remove.disabled = false; }
+});
+
+// --- A note and tags on a payment -----------------------------------------------------------------
+const tagsTyped = () => $('#noteTags').value.split(',').map((tag) => tag.trim().replace(/^#/, '')).filter(Boolean);
+function drawNotePicks() {
+  const typed = new Set(tagsTyped().map((tag) => tag.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-')));
+  $('#notePicks').innerHTML = (lastData?.txTags ?? []).slice(0, 12).map((tag) => `<button type="button" class="tag-chip" data-pick-tag="${esc(tag)}" aria-pressed="${typed.has(tag)}">#${esc(tag)}</button>`).join('');
+}
+$('#transactionsList').addEventListener('click', (event) => {
+  const name = event.target.closest('[data-tx-note]');
+  const t = name && findTx(name.dataset.txNote);
+  if (!t) return;
+  const dialog = $('#noteDialog');
+  dialog.querySelector('form').reset();
+  $('#noteError').textContent = '';
+  $('#noteId').value = t.id;
+  $('#noteTitle').textContent = t.merchant;
+  $('#noteCopy').textContent = `${t.kind === 'credit' ? '+' : '−'}${money(t.amountPaise)} · ${t.fromStatement ? shortDate(t.receivedAt) : when(t.receivedAt)} · ${accountName(t)}`;
+  $('#noteText').value = t.note ?? '';
+  $('#noteTags').value = (t.tags ?? []).join(', ');
+  $('#noteClear').hidden = !(t.note || t.tags?.length);
+  drawNotePicks();
+  dialog.showModal();
+});
+$('#noteTags').addEventListener('input', drawNotePicks);
+// A tag you have used before: one tap adds it, another takes it out.
+$('#notePicks').addEventListener('click', (event) => {
+  const pick = event.target.closest('[data-pick-tag]');
+  if (!pick) return;
+  const tags = tagsTyped();
+  const at = tags.findIndex((tag) => tag.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-') === pick.dataset.pickTag);
+  if (at >= 0) tags.splice(at, 1); else tags.push(pick.dataset.pickTag);
+  $('#noteTags').value = tags.join(', ');
+  drawNotePicks();
+});
+const saveNote = (note, tags) => saveWealth({ button: $('#noteSubmit'), error: $('#noteError'), body: { action: 'tx-note', id: $('#noteId').value, note, tags } });
+$('#noteForm').addEventListener('submit', (event) => { event.preventDefault(); saveNote($('#noteText').value, $('#noteTags').value); });
+$('#noteClear').addEventListener('click', () => saveNote('', ''));
+
+// --- Other assets and cash in hand ----------------------------------------------------------------
+const fillAsset = (asset) => {
+  $('#assetTitle').textContent = asset ? 'Update asset' : 'Add an asset';
+  $('#assetId').value = asset?.id ?? '';
+  $('#assetName').value = asset?.name ?? '';
+  $('#assetKind').value = asset?.kind ?? 'fd';
+  $('#assetValue').value = asset ? fromPaise(asset.valuePaise) : '';
+  const today = istDay(new Date());
+  $('#assetAsOf').max = today;
+  // Updating is usually a new value as on today.
+  $('#assetAsOf').value = today;
+};
+document.querySelector('[data-open="assetDialog"]').addEventListener('click', () => fillAsset(null));
+$('#assetList').addEventListener('click', async (event) => {
+  const edit = event.target.closest('[data-asset-edit]');
+  if (edit) {
+    const dialog = $('#assetDialog');
+    dialog.querySelector('form').reset();
+    $('#assetError').textContent = '';
+    fillAsset((lastData?.otherAssets ?? []).find((a) => a.id === edit.dataset.assetEdit));
+    dialog.showModal();
+    return;
+  }
+  const remove = event.target.closest('[data-asset-remove]');
+  if (!remove || !confirm('Remove this from Kosh? Your net worth will no longer count it.')) return;
+  remove.disabled = true;
+  try {
+    const result = await postDashboard({ action: 'asset-remove', id: remove.dataset.assetRemove });
+    if (result) { toast(result.message); await load({ quiet: true }); }
+  } catch (err) { toast(err.message); remove.disabled = false; }
+});
+$('#assetForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  saveWealth({ button: $('#assetSubmit'), error: $('#assetError'), body: { action: 'asset', id: $('#assetId').value || undefined, name: $('#assetName').value.trim(), kind: $('#assetKind').value, valuePaise: toPaise($('#assetValue').value), asOf: $('#assetAsOf').value } });
+});
+
+$('#cashOpen').addEventListener('click', () => {
+  const cash = (lastData?.accounts ?? []).find((a) => a.bank === 'Cash' && !a.card);
+  const kept = Boolean(lastData?.cashKept);
+  $('#cashAmount').value = kept && cash?.balancePaise > 0 ? fromPaise(cash.balancePaise) : '';
+  $('#cashStop').hidden = !kept;
+});
+$('#cashForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  saveWealth({ button: $('#cashSubmit'), error: $('#cashError'), body: { action: 'cash', balancePaise: toPaise($('#cashAmount').value) } });
+});
+$('#cashStop').addEventListener('click', async () => {
+  if (!confirm('Stop keeping a cash balance? ATM withdrawals go back to being filed as before.')) return;
+  try {
+    const result = await postDashboard({ action: 'cash-remove' });
+    $('#cashDialog').close();
+    if (result) { toast(result.message); await load({ quiet: true }); }
+  } catch (err) { $('#cashError').textContent = err.message; }
 });
 
 const fillLoan = (loan) => {

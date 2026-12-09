@@ -46,6 +46,7 @@
           <button class="nav-link" data-target="accounts" title="Cards &amp; accounts"><span aria-hidden="true">▭</span><em>Cards</em></button>
           <button class="nav-link" data-target="upcoming" title="Coming up"><span aria-hidden="true">◷</span><em>Coming up</em></button>
           <button class="nav-link" data-target="loans" title="Loans"><span aria-hidden="true">⊖</span><em>Loans</em></button>
+          <button class="nav-link" data-target="assets" title="Other assets"><span aria-hidden="true">◈</span><em>Other assets</em></button>
           <button class="nav-link" data-target="watch" title="Subscriptions &amp; alerts"><span aria-hidden="true">↺</span><em>Subscriptions</em></button>
           <button class="nav-link" data-target="activity" title="Transactions"><span aria-hidden="true">⇅</span><em>Activity</em></button>
           <button class="nav-link" data-target="investments" title="Investments: holdings, fund scan, tax"><span aria-hidden="true">◔</span><em>Investments</em></button>
@@ -311,7 +312,7 @@
               <div class="card-stack" id="cardStack"><div class="skel skel-card"></div><div class="skel skel-strip"></div></div>
               <p class="fine-print" id="cardNote"></p>
               <div class="card-bills" id="cardBills"></div>
-              <div class="panel-head accounts-head"><div><p class="eyebrow">Bank accounts</p><h2>My accounts</h2></div></div>
+              <div class="panel-head accounts-head"><div><p class="eyebrow">Bank accounts · cash</p><h2>My accounts</h2></div><button class="button secondary" data-open="cashDialog" id="cashOpen">Set cash in hand</button></div>
               <div id="accountsList"><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
             </section>
             <section class="panel upcoming-panel" id="upcoming">
@@ -322,6 +323,11 @@
             <section class="panel loans-panel" id="loans">
               <div class="panel-head"><div><p class="eyebrow">Loans</p><h2>My loans</h2></div><button class="button secondary" data-open="loanDialog">+ Add loan</button></div>
               <div id="loanList"></div>
+            </section>
+            <section class="panel assets-panel" id="assets">
+              <div class="panel-head"><div><p class="eyebrow">What else you own</p><h2>Other assets</h2></div><button class="button secondary" data-open="assetDialog">+ Add asset</button></div>
+              <div id="assetList"></div>
+              <p class="fine-print" id="assetNote"></p>
             </section>
             <section class="panel watch-panel" id="watch">
               <div class="panel-head"><div><p class="eyebrow">Repeating payments · alerts</p><h2>Subscriptions</h2></div><p class="watch-total" id="watchTotal"></p></div>
@@ -337,10 +343,12 @@
                 <select id="listCategory" aria-label="Category"><option value="">All categories</option></select>
                 <select id="listAccount" aria-label="Account"><option value="">All accounts</option></select>
                 <select id="listKind" aria-label="Money in or out"><option value="">In and out</option><option value="debit">Money out</option><option value="credit">Money in</option></select>
+                <select id="listTag" aria-label="Tag" hidden><option value="">All tags</option></select>
               </form>
               <p class="list-summary" id="listSummary" hidden></p>
               <div id="transactionsList"><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
-              <div class="list-foot"><button type="button" class="button secondary" id="listMore" hidden>Show more</button></div>
+              <div class="list-foot"><button type="button" class="button secondary" id="listMore" hidden>Show more</button><button type="button" class="link-button" id="listExport" title="Download what the search and filters show as a spreadsheet file">Export as CSV</button></div>
+              <p class="fine-print">Tap a payment's name to add a note or tags.</p>
             </section>
             <section class="panel intl-panel" id="intl">
               <div class="panel-head"><div><p class="eyebrow"><span class="spark" aria-hidden="true">✦</span> International funds</p><h2>Open for investing</h2></div><p class="watch-total" id="intlTotal"></p></div>
@@ -490,8 +498,9 @@
     <dialog id="txDialog">
       <form class="modal" id="txForm">
         <p class="eyebrow">Transaction</p>
-        <h2>Add a transaction</h2>
-        <p class="modal-copy">For cash, or a payment whose SMS or card alert never reached Kosh. It counts in your totals like any other payment, and you can remove it again from the Transactions list.</p>
+        <h2 id="txTitle">Add a transaction</h2>
+        <p class="modal-copy" id="txCopy">For cash, or a payment whose SMS or card alert never reached Kosh. It counts in your totals like any other payment, and you can edit or remove it from the Transactions list.</p>
+        <input type="hidden" id="txId" />
         <div class="field-row">
           <label class="field-label">Type<select id="txKind"><option value="debit">Money out</option><option value="credit">Money in</option></select></label>
           <label class="field-label">Amount (₹)<input type="number" id="txAmount" min="0.01" max="100000000" step="0.01" inputmode="decimal" required /></label>
@@ -525,6 +534,64 @@
           <button type="button" class="button secondary" data-close>Cancel</button>
           <button type="submit" class="button primary" id="stockSubmit">Save</button>
         </div>
+      </form>
+    </dialog>
+
+    <dialog id="noteDialog">
+      <form class="modal" id="noteForm">
+        <p class="eyebrow">Note and tags</p>
+        <h2 id="noteTitle">Payment</h2>
+        <p class="modal-copy" id="noteCopy"></p>
+        <input type="hidden" id="noteId" />
+        <label class="field-label">Note<input type="text" id="noteText" maxlength="140" autocomplete="off" placeholder="What it was for" /></label>
+        <label class="field-label">Tags<input type="text" id="noteTags" maxlength="160" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="goa trip, office" /></label>
+        <div class="tag-picks" id="notePicks"></div>
+        <p class="login-error" id="noteError" role="alert"></p>
+        <div class="modal-actions">
+          <button type="button" class="button secondary" id="noteClear" hidden>Clear</button>
+          <button type="button" class="button secondary" data-close>Cancel</button>
+          <button type="submit" class="button primary" id="noteSubmit">Save</button>
+        </div>
+        <p class="fine-print">Separate tags with commas. Notes and tags stay in Kosh: they show here and in the CSV export, and are never sent to the AI.</p>
+      </form>
+    </dialog>
+
+    <dialog id="assetDialog">
+      <form class="modal" id="assetForm">
+        <p class="eyebrow">Other asset</p>
+        <h2 id="assetTitle">Add an asset</h2>
+        <p class="modal-copy">Something you own that Kosh can't see in your alerts: a fixed deposit, gold, property, savings kept elsewhere. It counts in your net worth at the value you enter, until you change it.</p>
+        <input type="hidden" id="assetId" />
+        <div class="field-row">
+          <label class="field-label">Name<input type="text" id="assetName" minlength="2" maxlength="40" autocomplete="off" required /></label>
+          <label class="field-label">Type<select id="assetKind"><option value="fd">Fixed deposit</option><option value="gold">Gold</option><option value="property">Property</option><option value="vehicle">Vehicle</option><option value="savings">Savings elsewhere</option><option value="other">Other</option></select></label>
+        </div>
+        <div class="field-row">
+          <label class="field-label">Worth (₹)<input type="number" id="assetValue" min="1" step="0.01" inputmode="decimal" required /></label>
+          <label class="field-label">As on<input type="date" id="assetAsOf" required /></label>
+        </div>
+        <p class="login-error" id="assetError" role="alert"></p>
+        <div class="modal-actions">
+          <button type="button" class="button secondary" data-close>Cancel</button>
+          <button type="submit" class="button primary" id="assetSubmit">Save</button>
+        </div>
+        <p class="fine-print">Only the name, type, value and date are saved. Leave account numbers out of the name.</p>
+      </form>
+    </dialog>
+
+    <dialog id="cashDialog">
+      <form class="modal" id="cashForm">
+        <p class="eyebrow">Cash</p>
+        <h2>Cash in hand</h2>
+        <p class="modal-copy">Count the cash you have right now. From this moment Kosh keeps it current: cash payments you add take from it, and cash you receive or take out at an ATM adds to it.</p>
+        <label class="field-label">Cash you have now (₹)<input type="number" id="cashAmount" min="0" max="100000000" step="1" inputmode="numeric" required /></label>
+        <p class="login-error" id="cashError" role="alert"></p>
+        <div class="modal-actions">
+          <button type="button" class="button secondary" id="cashStop" hidden>Stop keeping it</button>
+          <button type="button" class="button secondary" data-close>Cancel</button>
+          <button type="submit" class="button primary" id="cashSubmit">Save</button>
+        </div>
+        <p class="fine-print">While a cash balance is kept, an ATM withdrawal after this moment is treated as money moved into your wallet, not as spending, so the cash you then spend isn't counted twice. Count again any time to correct it.</p>
       </form>
     </dialog>
 
