@@ -493,12 +493,13 @@
           <label class="field-label"><span id="txAccountLabel">Paid from</span><select id="txAccount"></select></label>
         </div>
         <label class="field-label" id="txCategoryField">Category<select id="txCategory"></select></label>
+        <label class="check-row" id="txForceField" hidden><input type="checkbox" id="txForce" /><span>It is a different payment. Add it anyway.</span></label>
         <p class="login-error" id="txError" role="alert"></p>
         <div class="modal-actions">
           <button type="button" class="button secondary" data-close>Cancel</button>
           <button type="submit" class="button primary" id="txSubmit">Add</button>
         </div>
-        <p class="fine-print">Don't add a payment Kosh already shows: it would be counted twice.</p>
+        <p class="fine-print">If its SMS or card alert turns up later, the alert takes this entry's place, so it isn't counted twice.</p>
       </form>
     </dialog>
 
@@ -523,13 +524,14 @@
         <p class="eyebrow">Category</p>
         <h2 id="categoryMerchant">Merchant</h2>
         <p class="modal-copy" id="categoryNow"></p>
+        <div class="toggle category-scope" id="categoryScope" role="group" aria-label="Apply to" hidden><button type="button" data-scope="merchant" aria-pressed="true">Every payment to it</button><button type="button" data-scope="one" aria-pressed="false">Only this payment</button></div>
         <div class="category-picks" id="categoryPicks"></div>
         <p class="login-error" id="categoryError" role="alert"></p>
         <div class="modal-actions">
           <button type="button" class="button secondary" id="categoryAuto" hidden>Use automatic</button>
           <button type="button" class="button secondary" data-close>Cancel</button>
         </div>
-        <p class="fine-print">Applies to every payment to this merchant, past and future. Investments and Transfers aren't counted as spending.</p>
+        <p class="fine-print" id="categoryFine">Applies to every payment to this merchant, past and future. Investments and Transfers aren't counted as spending.</p>
       </form>
     </dialog>
 

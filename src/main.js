@@ -47,7 +47,7 @@ const CATEGORIES = [
 ];
 const CATEGORY = new Map(CATEGORIES.map(([id, label, tag]) => [id, { label, tag }]));
 const categoryLabel = (id) => CATEGORY.get(id)?.label ?? 'Other';
-const SOURCE_TEXT = { you: 'set by you', picked: 'picked when you added it', rule: 'recognised from the name', ai: 'guessed by AI' };
+const SOURCE_TEXT = { once: 'set by you for this payment', you: 'set by you', picked: 'picked when you added it', rule: 'recognised from the name', ai: 'guessed by AI' };
 
 // A payment's category as a small tag; tapping it lets you change it for that merchant.
 function categoryTag(t) {
@@ -55,7 +55,7 @@ function categoryTag(t) {
   if (t.category === 'cardbill') return '<span class="cat-tag cat-cardbill" title="Card bill payment: the card\'s own purchases are counted instead">Card bill</span>';
   const meta = CATEGORY.get(t.category) ?? CATEGORY.get('other');
   const unsorted = t.categorySource === null || t.categorySource === undefined;
-  return `<button type="button" class="cat-tag cat-${esc(t.category)}${unsorted ? ' unsorted' : ''}" data-merchant="${esc(t.merchant)}" data-category="${esc(t.category)}" data-source="${esc(t.categorySource ?? '')}" title="${esc(`${meta.label}${unsorted ? ' · not recognised yet' : ` · ${SOURCE_TEXT[t.categorySource] ?? ''}`} — tap to change`)}">${t.categorySource === 'ai' ? '<i class="ai" aria-hidden="true">✦</i>' : ''}${esc(meta.tag)}</button>`;
+  return `<button type="button" class="cat-tag cat-${esc(t.category)}${unsorted ? ' unsorted' : ''}" data-merchant="${esc(t.merchant)}" data-category="${esc(t.category)}" data-source="${esc(t.categorySource ?? '')}"${t.id ? ` data-tx="${esc(t.id)}"` : ''} title="${esc(`${meta.label}${unsorted ? ' · not recognised yet' : ` · ${SOURCE_TEXT[t.categorySource] ?? ''}`} — tap to change`)}">${t.categorySource === 'ai' ? '<i class="ai" aria-hidden="true">✦</i>' : ''}${esc(meta.tag)}</button>`;
 }
 
 function toast(message) {
@@ -1160,7 +1160,7 @@ async function postDashboard(body) {
   const response = await fetch('/api/dashboard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const result = await response.json().catch(() => ({}));
   if (response.status === 401) { showLogin(); return null; }
-  if (!response.ok) throw new Error(result.error || 'Something went wrong. Try again.');
+  if (!response.ok) throw Object.assign(new Error(result.error || 'Something went wrong. Try again.'), { data: result });
   return result;
 }
 
@@ -1853,25 +1853,38 @@ function fillTxAccounts() {
   $('#txAccountLabel').textContent = credit ? 'Received in' : 'Paid from';
   $('#txCategoryField').hidden = credit;
 }
+// Offered only after Kosh says it seems to have the payment already.
+const hideTxForce = () => { $('#txForceField').hidden = true; $('#txForce').checked = false; };
 document.querySelector('[data-open="txDialog"]').addEventListener('click', () => {
   $('#txCategory').innerHTML = `<option value="auto">Automatic (from the name)</option>${CATEGORIES.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}${id === 'investments' || id === 'transfers' ? ' (not spending)' : ''}</option>`).join('')}`;
   const today = istDay(new Date());
   $('#txDate').value = today;
   $('#txDate').max = today;
+  hideTxForce();
   fillTxAccounts();
 });
 $('#txKind').addEventListener('change', fillTxAccounts);
-$('#txForm').addEventListener('submit', (event) => {
+$('#txForm').addEventListener('submit', async (event) => {
   event.preventDefault();
   const picked = txAccounts[Number($('#txAccount').value)];
   const credit = $('#txKind').value === 'credit';
-  saveWealth({
-    button: $('#txSubmit'),
-    error: $('#txError'),
-    busy: 'Adding…',
-    body: { action: 'tx-add', kind: $('#txKind').value, amountPaise: toPaise($('#txAmount').value), merchant: $('#txMerchant').value.trim(), date: $('#txDate').value, account: $('#txAccount').value === 'cash' || !picked ? 'cash' : { bank: picked.bank, accountHint: picked.accountHint ?? null, card: Boolean(picked.card) }, category: credit ? 'auto' : $('#txCategory').value }
-  });
+  const button = $('#txSubmit');
+  button.disabled = true;
+  button.textContent = 'Adding…';
+  $('#txError').textContent = '';
+  try {
+    const result = await postDashboard({ action: 'tx-add', kind: $('#txKind').value, amountPaise: toPaise($('#txAmount').value), merchant: $('#txMerchant').value.trim(), date: $('#txDate').value, account: $('#txAccount').value === 'cash' || !picked ? 'cash' : { bank: picked.bank, accountHint: picked.accountHint ?? null, card: Boolean(picked.card) }, category: credit ? 'auto' : $('#txCategory').value, force: $('#txForce').checked });
+    $('#txDialog').close();
+    if (result) { toast(result.message); await load({ quiet: true }); }
+  } catch (err) {
+    $('#txError').textContent = err.message;
+    if (err.data?.duplicate) $('#txForceField').hidden = false;
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Add';
+  }
 });
+['#txKind', '#txAmount', '#txDate', '#txAccount'].forEach((id) => $(id).addEventListener('change', hideTxForce));
 $('#transactionsList').addEventListener('click', async (event) => {
   const remove = event.target.closest('[data-tx-remove]');
   if (!remove || !confirm('Remove this transaction? Only ones you added by hand can be removed.')) return;
@@ -2007,19 +2020,34 @@ document.querySelector('#spending .toggle').addEventListener('click', (event) =>
   renderMonthly(lastData, true);
 });
 
-// Category tags: tap one to file that merchant (every payment, past and future) under another category.
+// Category tags: tap one to file that merchant (every payment, past and future) under another
+// category, or, from a payment in the Transactions list, only that payment.
 let categoryTarget = null;
+function setCategoryScope(scope) {
+  categoryTarget.scope = scope;
+  $('#categoryScope').querySelectorAll('[data-scope]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scope === scope)));
+  // "Use automatic" undoes your own choice at the level shown.
+  $('#categoryAuto').hidden = categoryTarget.source !== (scope === 'one' ? 'once' : 'you');
+  $('#categoryFine').textContent = scope === 'one'
+    ? "Applies to this payment only. Investments and Transfers aren't counted as spending."
+    : "Applies to every payment to this merchant, past and future. Investments and Transfers aren't counted as spending.";
+}
+$('#categoryScope').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-scope]');
+  if (button && categoryTarget) setCategoryScope(button.dataset.scope);
+});
 document.addEventListener('click', (event) => {
   const tag = event.target.closest('button.cat-tag[data-merchant]');
   if (!tag) return;
-  const { merchant, category, source } = tag.dataset;
-  categoryTarget = { merchant, category, source };
+  const { merchant, category, source, tx } = tag.dataset;
+  categoryTarget = { merchant, category, source, tx: tx || null };
   $('#categoryMerchant').textContent = merchant;
   $('#categoryNow').textContent = source
     ? `Now: ${categoryLabel(category)}, ${SOURCE_TEXT[source] ?? 'automatic'}.`
     : 'Not recognised yet, so it is in Other. Pick where it belongs.';
   $('#categoryPicks').innerHTML = CATEGORIES.map(([id, label]) => `<button type="button" class="cat-${esc(id)}" data-pick="${esc(id)}" aria-pressed="${id === category && source ? 'true' : 'false'}"><i></i><span>${esc(label)}${id === 'investments' || id === 'transfers' ? '<small>not spending</small>' : ''}</span></button>`).join('');
-  $('#categoryAuto').hidden = source !== 'you';
+  $('#categoryScope').hidden = !tx;
+  setCategoryScope(tx && source === 'once' ? 'one' : 'merchant');
   $('#categoryError').textContent = '';
   $('#categoryDialog').showModal();
 });
@@ -2030,12 +2058,13 @@ async function saveCategory(category) {
   picks.classList.add('busy');
   $('#categoryError').textContent = '';
   try {
-    const response = await fetch('/api/dashboard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ merchant: categoryTarget.merchant, category }) });
+    const response = await fetch('/api/dashboard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(categoryTarget.scope === 'one' ? { id: categoryTarget.tx, category } : { merchant: categoryTarget.merchant, category }) });
     if (response.status === 401) { $('#categoryDialog').close(); return showLogin(); }
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || "Couldn't save that. Try again.");
     $('#categoryDialog').close();
-    toast(category === 'auto' ? `${categoryTarget.merchant} is back to automatic` : `${categoryTarget.merchant} → ${categoryLabel(category)}`);
+    const what = categoryTarget.scope === 'one' ? 'This payment' : categoryTarget.merchant;
+    toast(category === 'auto' ? `${what} is back to automatic` : `${what} → ${categoryLabel(category)}`);
     await load({ quiet: true });
   } catch (error) {
     $('#categoryError').textContent = error.message;

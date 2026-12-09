@@ -2,7 +2,7 @@ import { ALERT_ID, hide, unhideAll } from '../lib/alerts.js';
 import { answerForDashboard } from '../lib/bot.js';
 import { isAuthenticated } from '../lib/auth.js';
 import { setBudget } from '../lib/budgets.js';
-import { CATEGORY_IDS, setOverride } from '../lib/categories.js';
+import { CATEGORY_IDS, PAYMENT_ID, setOverride, setSingle } from '../lib/categories.js';
 import { EPF_KEY, epfReply, ingestEpf, removeEpf } from '../lib/epf.js';
 import { setIntlWatch } from '../lib/intl.js';
 import { addManual, removeManual } from '../lib/manual.js';
@@ -13,6 +13,7 @@ import { addPpfDeposit, removeLoan, removePpf, removePpfDeposit, setLoan, setPpf
 // GET   everything the dashboard shows
 // POST  { merchant, category }  file every payment to this merchant (past and future) under a category;
 //                               category "auto" goes back to the rules / AI guess.
+//       { id, category }        file that one payment only; "auto" takes the choice away.
 //       { action: "guess" }     let the AI sort merchants nothing recognised yet (needs GEMINI_API_KEY).
 //       { action: "ask", question }  answer a question about your money (lib/bot.js answerForDashboard):
 //                               a payments lookup, or { text }. Free-form questions need GEMINI_API_KEY.
@@ -25,8 +26,8 @@ import { addPpfDeposit, removeLoan, removePpf, removePpfDeposit, setLoan, setPpf
 //       { action: "budget", category, monthlyPaise|null }  set a category budget, or null for the suggestion (lib/budgets.js)
 //       { action: "review", fyStart? }  the year in review: the last complete financial year, or the one asked for (lib/review.js)
 //       { action: "intl-watch", code, on }  star or unstar an international fund; alerts then cover starred funds (lib/intl.js)
-//       { action: "tx-add", kind, amountPaise, merchant, date, account?, category? }  add a payment by hand (lib/manual.js);
-//                               account is "cash" or { bank, accountHint, card }. { action: "tx-remove", id } takes it out again.
+//       { action: "tx-add", kind, amountPaise, merchant, date, account?, category?, force? }  add a payment by hand (lib/manual.js);
+//                               account is "cash" or { bank, accountHint, card }; one Kosh seems to have already is refused unless force. { action: "tx-remove", id } takes it out again.
 //       { action: "loan", id?, lender, kind, outstandingPaise, asOf, ratePct, emiPaise, emiDay } / { action: "loan-remove", id }
 
 async function post(request, response) {
@@ -70,8 +71,13 @@ async function post(request, response) {
 
   const merchant = typeof body.merchant === 'string' ? body.merchant.trim().slice(0, 120) : '';
   const category = String(body.category ?? '');
-  if (!merchant) return response.status(400).json({ error: 'Say which merchant.' });
   if (category !== 'auto' && !CATEGORY_IDS.has(category)) return response.status(400).json({ error: 'Pick one of the categories.' });
+  if (body.id !== undefined) {
+    if (!PAYMENT_ID.test(String(body.id))) return response.status(400).json({ error: 'Say which payment.' });
+    await setSingle(String(body.id), category);
+    return response.status(200).json({ ok: true });
+  }
+  if (!merchant) return response.status(400).json({ error: 'Say which merchant.' });
   await setOverride(merchant, category);
   return response.status(200).json({ ok: true });
 }

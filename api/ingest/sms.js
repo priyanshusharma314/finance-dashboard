@@ -6,6 +6,7 @@ import { answerText } from '../../lib/bot.js';
 import { noteInbound, takePending } from '../../lib/whatsapp.js';
 import { epfReply, ingestEpf, looksLikeEpf } from '../../lib/epf.js';
 import { redis } from '../../lib/redis.js';
+import { absorbManual } from '../../lib/manual.js';
 
 function constantTimeEqual(left, right) {
   if (!left || !right) return false;
@@ -88,6 +89,8 @@ export default async function handler(request, response) {
       return response.status(200).json({ ok: true, duplicate: true });
     }
 
+    // The same payment added by hand earlier gives way to this alert, so it isn't counted twice.
+    await absorbManual(transaction).catch((error) => console.error('Merging a hand-added payment failed:', error.message));
     await Promise.all([
       // Card emails can be re-sent from the Gmail script months later, so remember them longer.
       redis(['SET', seenKey, '1', 'EX', transaction.card ? 34560000 : 7776000]),

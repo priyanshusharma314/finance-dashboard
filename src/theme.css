@@ -728,6 +728,11 @@ button.cat-tag:active { transform: scale(.94); }
 .cat-tag.unsorted { border-style: dashed; }
 .transaction-row strong.apart { color: var(--muted); }
 
+/* Who a category choice is for: every payment to the name, or the one tapped. */
+.category-scope { margin-top: 14px; max-width: 100%; }
+.category-scope button { white-space: nowrap; }
+.check-row { display: flex; align-items: center; gap: 10px; margin-top: 14px; color: var(--muted); font-size: 13px; cursor: pointer; }
+.check-row input { width: 16px; height: 16px; accent-color: var(--gold); flex: none; }
 .category-picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 18px 0 6px; }
 .category-picks button { display: flex; align-items: center; gap: 10px; text-align: left; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--line-soft); background: var(--panel-2); color: var(--text); font-size: 13px; cursor: pointer; transition: border-color .2s, background .2s, transform .2s var(--spring); }
 .category-picks button i { width: 10px; height: 10px; border-radius: 3px; flex: none; background: var(--c); }
