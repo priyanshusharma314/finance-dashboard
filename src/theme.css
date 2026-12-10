@@ -434,6 +434,15 @@ small { font-size: 12px; }
 .tag-picks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .tag-picks:empty { display: none; }
 .field-label input::placeholder { color: var(--faint); text-transform: none; letter-spacing: 0; }
+/* Goals: the head borrows the loan layout; the bar is the PPF room bar. */
+.goal + .goal { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line-soft); }
+.goal .limit-bar { margin: 14px 0 9px; }
+.goal .fine-print { margin-top: 0; }
+.goal .link-button { color: var(--muted); font-size: inherit; }
+.goal .goal-links { white-space: nowrap; }
+.goal.reached .limit-bar span { background: linear-gradient(90deg, color-mix(in srgb, var(--positive) 55%, transparent), var(--positive)); }
+.goal .loan-owed small { text-transform: none; letter-spacing: 0; font-size: 11.5px; }
+
 /* Other assets, and the cash row's own line under My accounts. */
 .asset-row .account-name small { white-space: normal; }
 .asset-row .link-button { color: var(--muted); font-size: inherit; }
@@ -1060,7 +1069,7 @@ button.cat-tag:active { transform: scale(.94); }
   .layout, .main-col, .side-col { display: contents; }
   .content { display: flex; flex-direction: column; gap: 16px; }
   .topbar { margin-bottom: 0; }
-  #top { order: 1; } #networth { order: 2; } #savings { order: 3; } #accounts { order: 4; } #upcoming { order: 5; } #loans { order: 6; } #assets { order: 6; } #watch { order: 7; }
+  #top { order: 1; } #networth { order: 2; } #savings { order: 3; } #goals { order: 3; } #accounts { order: 4; } #upcoming { order: 5; } #loans { order: 6; } #assets { order: 6; } #watch { order: 7; }
   #spending { order: 8; } #categories { order: 9; } .two-up { order: 10; } #activity { order: 11; } #investments { order: 12; } #intl { order: 13; } #epf { order: 14; } #ppf { order: 15; } #statements { order: 16; }
 }
 @media (max-width: 700px) {

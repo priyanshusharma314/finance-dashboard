@@ -140,6 +140,16 @@ HDFC-style ATM alerts ("Rs.2000 withdrawn from HDFC Bank Card x1234 at ATM ...")
 
 **+ Add asset** in the Other assets panel is for anything Kosh can't see in your alerts: a fixed deposit, gold, property, a vehicle, savings kept elsewhere. Each has a name, a type, what it is worth and the date that value is as on (`dhan:assets`). It counts in your net worth at that value until you edit it; Kosh does not add interest or track prices, and flags a value more than three months old. Open questions sent to Gemini see only each asset's type and value, not the name you gave it.
 
+### Goals
+
+**+ Add goal** in the Goals panel names something you are saving towards: an amount, an optional date to reach it by, and where its progress is counted from (`lib/goals.js`, stored in `dhan:goals`).
+
+- **Money I set aside myself:** you say how much is put by so far, and **Add money** on the goal records more going in (or some coming out). It only updates the goal: no money moves and no transaction is added.
+- **My bank balance, my investments or my net worth:** Kosh follows the figure it already has, so there is nothing to update. Bank balance leaves cash in hand out. Goals that follow the same figure each count all of it, and the panel says so.
+- **What each goal shows:** how much is there against the target, the percentage, what is left, and with a date, the amount a month that reaches it in time (a part month counts as one). A goal past its date and still short is marked.
+- **Goals don't change your net worth:** they are a way of looking at money that is already counted.
+- **From WhatsApp or Ask Kosh:** send "goals" or ask how they are going. Open questions sent to Gemini see each goal's target, progress and date, not the name you gave it.
+
 ### Spending categories
 
 Every payment gets a category (Food & dining, Groceries, Travel, Bills, Rent & home, Shopping, Subscriptions, Health, Entertainment, Other). **Investments** (Groww, mutual funds, brokers) and **Transfers** (money sent to people) are kept apart and not counted as spending; card bill payments never are.

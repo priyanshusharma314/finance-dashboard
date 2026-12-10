@@ -10,7 +10,7 @@ import { exportCsv, listTransactions } from '../lib/list.js';
 import { setNote } from '../lib/notes.js';
 import { loadYearReview } from '../lib/review.js';
 import { guessPendingCategories, loadSummary } from '../lib/statements.js';
-import { addPpfDeposit, removeAsset, removeCash, removeLoan, removePpf, removePpfDeposit, setAsset, setCash, setLoan, setPpf } from '../lib/wealth.js';
+import { addPpfDeposit, addToGoal, removeAsset, removeCash, removeGoal, removeLoan, removePpf, removePpfDeposit, setAsset, setCash, setGoal, setLoan, setPpf } from '../lib/wealth.js';
 
 // GET   everything the dashboard shows
 // POST  { merchant, category }  file every payment to this merchant (past and future) under a category;
@@ -35,6 +35,8 @@ import { addPpfDeposit, removeAsset, removeCash, removeLoan, removePpf, removePp
 //       { action: "transactions", q?, month?, category?, kind?, account?, tag?, offset?, limit? }  the full list, filtered, a page at a time (lib/list.js)
 //       { action: "export", ...the same filters }  what they match as { csv, filename, count }
 //       { action: "asset", id?, name, kind, valuePaise, asOf? } / { action: "asset-remove", id }  something else you own, counted in net worth (lib/wealth.js)
+//       { action: "goal", id?, name, targetPaise, by?, track, savedPaise? } / { action: "goal-add", id, paise } / { action: "goal-remove", id }
+//                               a savings goal; track is manual, bank, investments or networth (lib/goals.js)
 //       { action: "cash", balancePaise } / { action: "cash-remove" }  the cash you have in hand now; Kosh keeps it current from there
 //       { action: "loan", id?, lender, kind, outstandingPaise, asOf, ratePct, emiPaise, emiDay } / { action: "loan-remove", id }
 
@@ -62,7 +64,7 @@ async function post(request, response) {
     await removeEpf(body.key);
     return response.status(200).json({ ok: true });
   }
-  const wealth = { budget: setBudget, ppf: setPpf, 'ppf-deposit': addPpfDeposit, 'ppf-deposit-remove': (b) => removePpfDeposit(b.id), 'ppf-remove': removePpf, loan: setLoan, 'loan-remove': (b) => removeLoan(b.id), 'intl-watch': setIntlWatch, 'tx-add': addManual, 'tx-edit': editManual, 'tx-remove': (b) => removeManual(b.id), 'tx-note': setNote, asset: setAsset, 'asset-remove': (b) => removeAsset(b.id), cash: setCash, 'cash-remove': removeCash }[body.action];
+  const wealth = { budget: setBudget, ppf: setPpf, 'ppf-deposit': addPpfDeposit, 'ppf-deposit-remove': (b) => removePpfDeposit(b.id), 'ppf-remove': removePpf, loan: setLoan, 'loan-remove': (b) => removeLoan(b.id), 'intl-watch': setIntlWatch, 'tx-add': addManual, 'tx-edit': editManual, 'tx-remove': (b) => removeManual(b.id), 'tx-note': setNote, asset: setAsset, 'asset-remove': (b) => removeAsset(b.id), goal: setGoal, 'goal-add': addToGoal, 'goal-remove': (b) => removeGoal(b.id), cash: setCash, 'cash-remove': removeCash }[body.action];
   if (wealth) {
     const result = await wealth(body);
     return response.status(result.error ? 400 : 200).json(result);

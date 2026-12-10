@@ -41,6 +41,7 @@
           <button class="nav-link active" data-target="top" title="Overview"><span aria-hidden="true">⌂</span><em>Overview</em></button>
           <button class="nav-link" data-target="networth" title="Net worth"><span aria-hidden="true">◇</span><em>Net worth</em></button>
           <button class="nav-link" data-target="savings" title="Savings"><span aria-hidden="true">◎</span><em>Savings</em></button>
+          <button class="nav-link" data-target="goals" title="Goals"><span aria-hidden="true">⚑</span><em>Goals</em></button>
           <button class="nav-link" data-target="spending" title="Spending"><span aria-hidden="true">▥</span><em>Spending</em></button>
           <button class="nav-link" data-target="categories" title="Categories"><span aria-hidden="true">◑</span><em>Categories</em></button>
           <button class="nav-link" data-target="accounts" title="Cards &amp; accounts"><span aria-hidden="true">▭</span><em>Cards</em></button>
@@ -320,6 +321,11 @@
               <div id="upcomingList"><div class="skel skel-row"></div><div class="skel skel-row"></div></div>
               <p class="fine-print" id="upcomingNote"></p>
             </section>
+            <section class="panel goals-panel" id="goals">
+              <div class="panel-head"><div><p class="eyebrow">What you are saving for</p><h2>Goals</h2></div><button class="button secondary" data-open="goalDialog">+ Add goal</button></div>
+              <div id="goalList"></div>
+              <p class="fine-print" id="goalNote"></p>
+            </section>
             <section class="panel loans-panel" id="loans">
               <div class="panel-head"><div><p class="eyebrow">Loans</p><h2>My loans</h2></div><button class="button secondary" data-open="loanDialog">+ Add loan</button></div>
               <div id="loanList"></div>
@@ -553,6 +559,47 @@
           <button type="submit" class="button primary" id="noteSubmit">Save</button>
         </div>
         <p class="fine-print">Separate tags with commas. Notes and tags stay in Kosh: they show here and in the CSV export, and are never sent to the AI.</p>
+      </form>
+    </dialog>
+
+    <dialog id="goalDialog">
+      <form class="modal" id="goalForm">
+        <p class="eyebrow">Goal</p>
+        <h2 id="goalTitle">Add a goal</h2>
+        <p class="modal-copy">Something you are saving towards. Kosh shows how far along you are and, with a date, what it needs each month. A goal doesn't move any money or change your net worth.</p>
+        <input type="hidden" id="goalId" />
+        <label class="field-label">Name<input type="text" id="goalName" minlength="2" maxlength="40" autocomplete="off" placeholder="Emergency fund, a trip, a car" required /></label>
+        <div class="field-row">
+          <label class="field-label">Amount to reach (₹)<input type="number" id="goalTarget" min="1" step="0.01" inputmode="decimal" required /></label>
+          <label class="field-label">Reach it by (optional)<input type="date" id="goalBy" /></label>
+        </div>
+        <label class="field-label">Count progress from<select id="goalTrack"><option value="manual">Money I set aside myself</option><option value="bank">My bank balance</option><option value="investments">My investments</option><option value="networth">My net worth</option></select></label>
+        <label class="field-label" id="goalSavedField">Set aside so far (₹)<input type="number" id="goalSaved" min="0" step="0.01" inputmode="decimal" placeholder="0" /></label>
+        <p class="fine-print" id="goalTrackHint"></p>
+        <p class="login-error" id="goalError" role="alert"></p>
+        <div class="modal-actions">
+          <button type="button" class="button secondary" data-close>Cancel</button>
+          <button type="submit" class="button primary" id="goalSubmit">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="goalAddDialog">
+      <form class="modal" id="goalAddForm">
+        <p class="eyebrow">Goal</p>
+        <h2 id="goalAddTitle">Add money</h2>
+        <p class="modal-copy" id="goalAddCopy"></p>
+        <input type="hidden" id="goalAddId" />
+        <div class="field-row">
+          <label class="field-label">What happened<select id="goalAddWay"><option value="in">Put money in</option><option value="out">Took money out</option></select></label>
+          <label class="field-label">Amount (₹)<input type="number" id="goalAddAmount" min="1" step="0.01" inputmode="decimal" required /></label>
+        </div>
+        <p class="login-error" id="goalAddError" role="alert"></p>
+        <div class="modal-actions">
+          <button type="button" class="button secondary" data-close>Cancel</button>
+          <button type="submit" class="button primary" id="goalAddSubmit">Save</button>
+        </div>
+        <p class="fine-print">This only updates the goal. Kosh doesn't move money or add a transaction.</p>
       </form>
     </dialog>
 

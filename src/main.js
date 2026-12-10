@@ -1,5 +1,6 @@
 import './theme.css';
 import { calm, countTo, EASE, grow, reveal, rise, smoothPath } from './motion.js';
+import { GOAL_TRACK_LABEL, goalsOf } from '../lib/goals.js';
 import { netWorthOf } from '../lib/networth.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -761,10 +762,12 @@ async function loadPortfolio() {
     renderIntl();
     worthState.investments = data.hasHoldings ? data.totals.valuePaise : 0;
     renderNetWorth();
+    renderGoals();
     if (data.holdings?.some((h) => h.kind === 'fund')) { loadScan(); loadTax(); } else { $('#scan').hidden = true; $('#tax').hidden = true; }
   } catch {
     worthState.investments = null;
     renderNetWorth();
+    renderGoals();
     countTo($('#portfolioValue'), null);
     $('#portfolioNote').textContent = "Couldn't load your portfolio. Try Refresh.";
   } finally {
@@ -1628,6 +1631,49 @@ function renderLoans(data) {
   rise($('#loanList'), animateNext);
 }
 
+// --- Goals --------------------------------------------------------------------------------------
+// Progress needs the net worth, and that needs the holdings, which load after the rest: so this is
+// drawn with the dashboard and again once the portfolio is in (or has failed).
+const goalFollows = (track) => (track === 'manual' ? GOAL_TRACK_LABEL.manual : `Follows your ${GOAL_TRACK_LABEL[track].toLowerCase()}`);
+function goalStatuses() {
+  const known = Number.isFinite(worthState.investments);
+  return goalsOf(lastData?.goals ?? [], netWorthOf(lastData ?? {}, known ? worthState.investments : null), { investmentsKnown: known });
+}
+function renderGoals() {
+  if (!lastData) return;
+  const list = $('#goalList');
+  const goals = goalStatuses();
+  if (!goals.length) {
+    list.innerHTML = empty('Name what you are saving for, with an amount and a date if it has one. Kosh shows how far along you are and what it needs each month.');
+    $('#goalNote').textContent = '';
+    return;
+  }
+  list.innerHTML = goals.map((g, i) => {
+    const unknown = g.currentPaise === null;
+    const progress = unknown
+      ? (worthState.investments === undefined ? 'Waiting for your investments to load.' : 'Kosh couldn’t load your investments just now, so this has no figure.')
+      : g.reached ? `Reached${g.currentPaise > g.targetPaise ? `, with ${moneyRound(g.currentPaise - g.targetPaise)} over` : ''}.`
+        : `${g.pct}% · ${moneyRound(g.leftPaise)} to go`;
+    const pace = unknown || g.reached ? ''
+      : g.overdue ? ` · <span class="warning">the date has passed</span>`
+        : g.perMonthPaise ? ` · ${esc(moneyRound(g.perMonthPaise))} a month reaches it by ${esc(fullDay(g.by))}` : '';
+    const links = [
+      g.track === 'manual' ? `<button type="button" class="link-button" data-goal-add="${esc(g.id)}">Add money</button>` : '',
+      `<button type="button" class="link-button" data-goal-edit="${esc(g.id)}">Edit</button>`,
+      `<button type="button" class="link-button" data-goal-remove="${esc(g.id)}">Remove</button>`
+    ].filter(Boolean).join(' · ');
+    return `<article class="goal${g.reached ? ' reached' : ''}">
+      <div class="loan-head">${logoTile(g.name)}<span class="account-name"><b>${esc(g.name)}</b><small>${esc(goalFollows(g.track))}${g.by ? ` · by ${esc(fullDay(g.by))}` : ''}</small></span><span class="loan-owed"><strong class="figure">${unknown ? '—' : esc(moneyRound(g.currentPaise))}</strong><small>of ${esc(moneyRound(g.targetPaise))}</small></span></div>
+      <div class="limit-bar room" role="img" aria-label="${unknown ? 'No figure yet' : `${g.pct}% of the way`}"><span data-grow data-pct="${unknown ? 0 : g.pct}" data-delay="${250 + i * 80}"></span></div>
+      <p class="fine-print">${esc(progress)}${pace} <span class="goal-links">· ${links}</span></p>
+    </article>`;
+  }).join('');
+  grow(list, animateNext);
+  // Two goals on the same figure each see all of it: say so once.
+  const shared = ['bank', 'investments', 'networth'].find((track) => goals.filter((g) => g.track === track).length > 1);
+  $('#goalNote').textContent = shared ? `More than one goal follows your ${GOAL_TRACK_LABEL[shared].toLowerCase()}, and each counts all of it.` : '';
+}
+
 // --- Other assets -------------------------------------------------------------------------------
 const ASSET_KIND = { fd: 'Fixed deposit', gold: 'Gold', property: 'Property', vehicle: 'Vehicle', savings: 'Savings elsewhere', other: 'Other' };
 function renderAssets(data) {
@@ -1694,6 +1740,7 @@ function render(data) {
   renderPpf(data);
   renderLoans(data);
   renderAssets(data);
+  renderGoals();
   renderUpcoming(data);
   renderSavings(data);
   renderReviewBanner(data);
@@ -2127,6 +2174,75 @@ $('#notePicks').addEventListener('click', (event) => {
 const saveNote = (note, tags) => saveWealth({ button: $('#noteSubmit'), error: $('#noteError'), body: { action: 'tx-note', id: $('#noteId').value, note, tags } });
 $('#noteForm').addEventListener('submit', (event) => { event.preventDefault(); saveNote($('#noteText').value, $('#noteTags').value); });
 $('#noteClear').addEventListener('click', () => saveNote('', ''));
+
+// --- Goals: the form, adding money, removing ------------------------------------------------------
+const GOAL_HINT = {
+  manual: 'You keep this one current: use Add money on the goal whenever you put something towards it.',
+  bank: 'Kosh uses the total in your bank accounts (cash in hand is not included). Other goals that follow it count the same money.',
+  investments: 'Kosh uses the current value of your funds and stocks. Other goals that follow it count the same money.',
+  networth: 'Kosh uses your net worth: everything you own less what you owe.'
+};
+const goalTrackChanged = () => {
+  const track = $('#goalTrack').value;
+  $('#goalSavedField').hidden = track !== 'manual';
+  $('#goalTrackHint').textContent = GOAL_HINT[track] ?? '';
+};
+const fillGoal = (goal) => {
+  $('#goalTitle').textContent = goal ? 'Edit goal' : 'Add a goal';
+  $('#goalId').value = goal?.id ?? '';
+  $('#goalName').value = goal?.name ?? '';
+  $('#goalTarget').value = goal ? fromPaise(goal.targetPaise) : '';
+  const today = istDay(new Date());
+  // A new date must be ahead; a goal that has run past its date may keep it while you edit the rest.
+  if (goal?.by && goal.by <= today) $('#goalBy').removeAttribute('min');
+  else $('#goalBy').min = new Date(dayMs(today) + 864e5).toISOString().slice(0, 10);
+  $('#goalBy').value = goal?.by ?? '';
+  $('#goalTrack').value = goal?.track ?? 'manual';
+  $('#goalSaved').value = goal?.track === 'manual' && goal.savedPaise ? fromPaise(goal.savedPaise) : '';
+  goalTrackChanged();
+};
+$('#goalTrack').addEventListener('change', goalTrackChanged);
+document.querySelector('[data-open="goalDialog"]').addEventListener('click', () => fillGoal(null));
+$('#goalList').addEventListener('click', async (event) => {
+  const find = (id) => (lastData?.goals ?? []).find((g) => g.id === id);
+  const edit = event.target.closest('[data-goal-edit]');
+  if (edit) {
+    $('#goalForm').reset();
+    $('#goalError').textContent = '';
+    fillGoal(find(edit.dataset.goalEdit));
+    $('#goalDialog').showModal();
+    return;
+  }
+  const add = event.target.closest('[data-goal-add]');
+  if (add) {
+    const goal = find(add.dataset.goalAdd);
+    if (!goal) return;
+    $('#goalAddForm').reset();
+    $('#goalAddError').textContent = '';
+    $('#goalAddId').value = goal.id;
+    $('#goalAddTitle').textContent = goal.name;
+    $('#goalAddCopy').textContent = `${moneyRound(goal.savedPaise)} set aside of ${moneyRound(goal.targetPaise)}.`;
+    $('#goalAddDialog').showModal();
+    return;
+  }
+  const remove = event.target.closest('[data-goal-remove]');
+  if (!remove || !confirm('Remove this goal? Nothing else changes.')) return;
+  remove.disabled = true;
+  try {
+    const result = await postDashboard({ action: 'goal-remove', id: remove.dataset.goalRemove });
+    if (result) { toast(result.message); await load({ quiet: true }); }
+  } catch (err) { toast(err.message); remove.disabled = false; }
+});
+$('#goalForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const track = $('#goalTrack').value;
+  saveWealth({ button: $('#goalSubmit'), error: $('#goalError'), body: { action: 'goal', id: $('#goalId').value || undefined, name: $('#goalName').value.trim(), targetPaise: toPaise($('#goalTarget').value), by: $('#goalBy').value || null, track, savedPaise: track === 'manual' ? toPaise($('#goalSaved').value || 0) : undefined } });
+});
+$('#goalAddForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const paise = toPaise($('#goalAddAmount').value);
+  saveWealth({ button: $('#goalAddSubmit'), error: $('#goalAddError'), body: { action: 'goal-add', id: $('#goalAddId').value, paise: $('#goalAddWay').value === 'out' ? -paise : paise } });
+});
 
 // --- Other assets and cash in hand ----------------------------------------------------------------
 const fillAsset = (asset) => {
