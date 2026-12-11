@@ -82,21 +82,26 @@ export default async function handler(request, response) {
         transaction = await readWithAi(rawMessage);
       }
     }
+    // The alert is claimed in one step (SET NX): looking first and marking it afterwards let the same
+    // SMS, sent twice at the same moment by the Shortcut, through both times.
+    // Card emails can be re-sent from the Gmail script months later, so they are remembered longer.
     const seenKey = `dhan:seen:${transaction.id}`;
-    const alreadySeen = await redis(['GET', seenKey]);
-    if (alreadySeen.result) {
+    const claimed = (await redis(['SET', seenKey, '1', 'NX', 'EX', String(transaction.card ? 34560000 : 7776000)])).result === 'OK';
+    if (!claimed) {
       if (transaction.card && Number.isFinite(transaction.availableLimitPaise)) await fillLimits(transaction);
       return response.status(200).json({ ok: true, duplicate: true });
     }
 
     // The same payment added by hand earlier gives way to this alert, so it isn't counted twice.
     await absorbManual(transaction).catch((error) => console.error('Merging a hand-added payment failed:', error.message));
-    await Promise.all([
-      // Card emails can be re-sent from the Gmail script months later, so remember them longer.
-      redis(['SET', seenKey, '1', 'EX', transaction.card ? 34560000 : 7776000]),
-      redis(['LPUSH', 'dhan:transactions', JSON.stringify(transaction)]),
-      redis(['LTRIM', 'dhan:transactions', '0', '2999'])
-    ]);
+    try {
+      await redis(['LPUSH', 'dhan:transactions', JSON.stringify(transaction)]);
+    } catch (error) {
+      // Not stored after all: let go of the claim so the alert is accepted when it is sent again.
+      await redis(['DEL', seenKey]).catch(() => {});
+      throw error;
+    }
+    await redis(['LTRIM', 'dhan:transactions', '0', '2999']).catch(() => {});
     return response.status(201).json({ ok: true, transaction: { ...transaction, amountPaise: undefined, balancePaise: undefined } });
   } catch (error) {
     return response.status(422).json({ error: error.message || 'Message was not accepted.' });

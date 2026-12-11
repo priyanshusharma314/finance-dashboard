@@ -15,7 +15,7 @@ The dashboard includes an email-preferences flow and a server-side worker at `se
 
 ## Vercel deployment and bank SMS ingestion (ICICI, HDFC)
 
-This repository includes Vercel Functions at `api/`. They are server-only and deliberately do not retain raw SMS text. `POST /api/ingest/sms` (with `X-Ingest-Token` and a JSON body `{ "sms_text": "..." }`) accepts ICICI and HDFC alerts and detects the bank from the message. `/api/ingest/icici-sms` is kept as an alias for the original Shortcut. The parser (`lib/sms-parser.js`) rejects OTP/PIN/password messages, requires a debit/credit alert format, deduplicates alerts, and stores a minimised record (bank, direction, amount, account last digits, merchant, available balance when the SMS includes it).
+This repository includes Vercel Functions at `api/`. They are server-only and deliberately do not retain raw SMS text. `POST /api/ingest/sms` (with `X-Ingest-Token` and a JSON body `{ "sms_text": "..." }`) accepts ICICI and HDFC alerts and detects the bank from the message. `/api/ingest/icici-sms` is kept as an alias for the original Shortcut. The parser (`lib/sms-parser.js`) rejects OTP/PIN/password messages, requires a debit/credit alert format, deduplicates alerts (the same message is stored once, even when the Shortcut sends it twice at the same moment), and stores a minimised record (bank, direction, amount, account last digits, merchant, available balance when the SMS includes it).
 
 HDFC "PAYMENT ALERT! … deducted … UMRN" mandate notices are ignored on purpose: each one repeats an "INR X debited … Info: ACH D-" alert for the same money, so counting both would double spending.
 
