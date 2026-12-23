@@ -29,7 +29,7 @@ async function fillLimits(transaction) {
 // POST /api/ingest/sms — accepts ICICI and HDFC alerts; the bank is detected from the message. Other
 // banks and new wordings are read by Gemini when GEMINI_API_KEY is set (lib/sms-ai.js).
 //   { sms_text }                    an SMS forwarded by the iPhone Shortcut
-//   { email_text, received_at }     a credit card spend alert email (SBI Card, Axis, ICICI) or SBI Card's monthly
+//   { email_text, received_at }     a credit card spend alert email (SBI Card, Axis, ICICI, RBL) or SBI Card's monthly
 //                                   statement email (amounts due only; kept in dhan:card:statements)
 //   { epf_text }                    the EPFO WhatsApp bot's "Your EPF Balance" reply (one or several, or a
 //                                   pasted chat), forwarded to the Kosh WhatsApp bot (api/ingest/statement.py, lib/epf.js)
