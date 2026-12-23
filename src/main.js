@@ -395,11 +395,11 @@ function cardBasis(c) {
 
 const issuerTint = (bank) => {
   const key = bank.toLowerCase().split(/\s+/)[0];
-  return ['sbi', 'axis', 'icici', 'hdfc'].includes(key) ? key : 'other';
+  return ['sbi', 'axis', 'icici', 'hdfc', 'rbl'].includes(key) ? key : 'other';
 };
 
 // Bank logos (public/banks); other banks keep their initial.
-const LOGOS = { hdfc: '/banks/hdfc.svg', icici: '/banks/icici.png', sbi: '/banks/sbi.svg', axis: '/banks/axis.svg' };
+const LOGOS = { hdfc: '/banks/hdfc.svg', icici: '/banks/icici.png', sbi: '/banks/sbi.svg', axis: '/banks/axis.svg', rbl: '/banks/rbl.svg' };
 const bankMark = (bank) => {
   const key = issuerTint(bank);
   return LOGOS[key] ? `<span class="bank-icon logo"><img src="${LOGOS[key]}" alt="" /></span>` : `<span class="bank-icon tint-${key}">${esc(bank[0])}</span>`;

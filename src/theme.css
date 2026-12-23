@@ -477,6 +477,7 @@ small { font-size: 12px; }
 .credit-card.active.tint-axis { background: linear-gradient(140deg, #7a2a50, #2a0d1e 70%); }
 .credit-card.active.tint-icici { background: linear-gradient(140deg, #8d5631, #2f1a0d 70%); }
 .credit-card.active.tint-hdfc { background: linear-gradient(140deg, #34539a, #0e1c3f 70%); }
+.credit-card.active.tint-rbl { background: linear-gradient(140deg, #a3303c, #171a45 70%); }
 @media (hover: hover) {
   .card-stack:hover .credit-card:not(.active) + .credit-card { margin-top: -4px; }
 }
@@ -486,6 +487,7 @@ small { font-size: 12px; }
 .tint-axis .card-id::before { background: #a5285c; }
 .tint-icici .card-id::before { background: #c46a28; }
 .tint-hdfc .card-id::before { background: #3b62b5; }
+.tint-rbl .card-id::before { background: #d8343f; }
 .credit-card.active .card-id::before { background: rgba(255, 255, 255, .7); }
 /* Soft light that follows the mouse, and a highlight that sweeps across a card as it opens */
 .credit-card::before {
