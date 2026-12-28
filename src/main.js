@@ -40,13 +40,14 @@ const short = (paise) => { // ₹1.2L, ₹45k, ₹900 for chart labels
 
 let lastLoaded = 0;
 
-// Categories (ids match lib/categories.js). Investments and Transfers are kept apart from spending.
+// Categories (ids match lib/categories.js). Investments and Self transfers are kept apart from spending.
 const CATEGORIES = [
   ['food', 'Food & dining', 'Food'], ['groceries', 'Groceries', 'Groceries'], ['travel', 'Travel & transport', 'Travel'],
   ['bills', 'Bills & utilities', 'Bills'], ['rent', 'Rent & home', 'Rent & home'], ['shopping', 'Shopping', 'Shopping'],
   ['subscriptions', 'Subscriptions', 'Subscriptions'], ['health', 'Health & fitness', 'Health'], ['entertainment', 'Entertainment', 'Fun'],
-  ['other', 'Other', 'Other'], ['investments', 'Investments', 'Investment'], ['transfers', 'Transfers', 'Transfer']
+  ['transfers', 'Transfers', 'Transfer'], ['other', 'Other', 'Other'], ['investments', 'Investments', 'Investment'], ['self', 'Self transfers', 'Self transfer']
 ];
+const KEPT_APART = new Set(['investments', 'self']);
 const CATEGORY = new Map(CATEGORIES.map(([id, label, tag]) => [id, { label, tag }]));
 const categoryLabel = (id) => CATEGORY.get(id)?.label ?? 'Other';
 const SOURCE_TEXT = { once: 'set by you for this payment', you: 'set by you', picked: 'picked when you added it', rule: 'recognised from the name', ai: 'guessed by AI' };
@@ -110,7 +111,7 @@ function renderHero(data) {
   $('#heroCount').textContent = String(totals.count);
 
   renderSplit(data);
-  const apart = [[totals.investedPaise, 'invested'], [totals.transferredPaise, 'sent to people']].filter(([paise]) => paise > 0);
+  const apart = [[totals.investedPaise, 'invested'], [totals.movedPaise, 'moved between your accounts']].filter(([paise]) => paise > 0);
   $('#heroNote').textContent = apart.length ? `Not counted as spending: ${apart.map(([paise, what]) => `${moneyRound(paise)} ${what}`).join(' · ')}` : '';
   const trend = $('#heroTrend');
   const diff = totals.spentPaise - totals.lastMonthToDatePaise;
@@ -274,7 +275,7 @@ function renderPaidFrom(data) {
   rise(box.querySelector('.donut-legend'), animateNext);
 }
 
-// This month's spending by category, with Investments and Transfers shown apart.
+// This month's spending by category, with Investments and Self transfers shown apart.
 let sorting = false; // the AI is sorting new merchants right now
 const PAUSE_TEXT = { limit: 'Gemini free-tier limit reached', key: 'Gemini rejected the API key', busy: "Gemini didn't respond", reply: "Gemini's reply couldn't be read", request: 'Gemini rejected the request' };
 // Budgets (lib/budgets.js): suggested from your last three full months until you set one.
@@ -469,7 +470,7 @@ const PAYMENT_ID = /^(?:[a-f0-9]{64}|manual:[a-f0-9]{16}|statement:[A-Za-z0-9 :.
 const noteLine = (t) => (t.note || t.tags?.length
   ? `<small class="tx-note">${t.note ? `<span>${esc(t.note)}</span>` : ''}${(t.tags ?? []).map((tag) => `<button type="button" class="tag-chip" data-tag="${esc(tag)}" title="Show payments tagged ${esc(tag)}">#${esc(tag)}</button>`).join('')}</small>`
   : '');
-const transactionRow = (t) => `<div class="transaction-row"><span class="transaction-icon ${t.kind === 'credit' ? 'in' : t.card ? 'card' : 'out'}">${t.kind === 'credit' ? '↙' : '↗'}</span><span class="transaction-name"><b>${t.id && PAYMENT_ID.test(t.id) ? `<button type="button" class="tx-name" data-tx-note="${esc(t.id)}" title="Add a note or tags">${esc(t.merchant)}</button>` : esc(t.merchant)}</b><small${t.manualId ? ' class="wrap"' : ''}>${categoryTag(t)}${esc(t.fromStatement ? `${shortDate(t.receivedAt)} · from statement` : when(t.receivedAt))} · ${esc(accountName(t))}${t.aiRead ? ' · <span class="ai-read" title="This SMS was read by AI: check the amount">✦ read by AI</span>' : ''}${t.manualId ? ` · added by you · <button type="button" class="link-button" data-tx-edit="${esc(t.manualId)}">edit</button> · <button type="button" class="link-button" data-tx-remove="${esc(t.manualId)}">remove</button>` : ''}</small>${noteLine(t)}</span><strong class="${t.kind === 'credit' ? 'positive' : t.cardBill || ['investments', 'transfers'].includes(t.category) ? 'apart' : ''}">${t.kind === 'credit' ? '+' : '−'}${esc(money(t.amountPaise))}</strong></div>`;
+const transactionRow = (t) => `<div class="transaction-row"><span class="transaction-icon ${t.kind === 'credit' ? 'in' : t.card ? 'card' : 'out'}">${t.kind === 'credit' ? '↙' : '↗'}</span><span class="transaction-name"><b>${t.id && PAYMENT_ID.test(t.id) ? `<button type="button" class="tx-name" data-tx-note="${esc(t.id)}" title="Add a note or tags">${esc(t.merchant)}</button>` : esc(t.merchant)}</b><small${t.manualId ? ' class="wrap"' : ''}>${categoryTag(t)}${esc(t.fromStatement ? `${shortDate(t.receivedAt)} · from statement` : when(t.receivedAt))} · ${esc(accountName(t))}${t.aiRead ? ' · <span class="ai-read" title="This SMS was read by AI: check the amount">✦ read by AI</span>' : ''}${t.manualId ? ` · added by you · <button type="button" class="link-button" data-tx-edit="${esc(t.manualId)}">edit</button> · <button type="button" class="link-button" data-tx-remove="${esc(t.manualId)}">remove</button>` : ''}</small>${noteLine(t)}</span><strong class="${t.kind === 'credit' ? 'positive' : t.cardBill || KEPT_APART.has(t.category) ? 'apart' : ''}">${t.kind === 'credit' ? '+' : '−'}${esc(money(t.amountPaise))}</strong></div>`;
 
 // The Transactions panel shows the newest payments as they come with the dashboard. Searching,
 // filtering or "Show more" switches it to the full list from the server (lib/list.js), a page at a time.
@@ -2073,7 +2074,7 @@ function setTxForm(t = null) {
   $('#txCopy').textContent = t ? 'Correct anything about this payment. Its note and tags stay with it.' : TX_COPY;
   $('#txSubmit').textContent = t ? 'Save' : 'Add';
   $('#txId').value = t?.id ?? '';
-  $('#txCategory').innerHTML = `<option value="auto">Automatic (from the name)</option>${CATEGORIES.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}${id === 'investments' || id === 'transfers' ? ' (not spending)' : ''}</option>`).join('')}`;
+  $('#txCategory').innerHTML = `<option value="auto">Automatic (from the name)</option>${CATEGORIES.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}${KEPT_APART.has(id) ? ' (not spending)' : ''}</option>`).join('')}`;
   const today = istDay(new Date());
   $('#txDate').max = today;
   $('#txDate').value = t ? istDay(t.receivedAt) : today;
@@ -2433,8 +2434,8 @@ function setCategoryScope(scope) {
   // "Use automatic" undoes your own choice at the level shown.
   $('#categoryAuto').hidden = categoryTarget.source !== (scope === 'one' ? 'once' : 'you');
   $('#categoryFine').textContent = scope === 'one'
-    ? "Applies to this payment only. Investments and Transfers aren't counted as spending."
-    : "Applies to every payment to this merchant, past and future. Investments and Transfers aren't counted as spending.";
+    ? "Applies to this payment only. Investments and Self transfers aren't counted as spending."
+    : "Applies to every payment to this merchant, past and future. Investments and Self transfers aren't counted as spending.";
 }
 $('#categoryScope').addEventListener('click', (event) => {
   const button = event.target.closest('[data-scope]');
@@ -2449,7 +2450,7 @@ document.addEventListener('click', (event) => {
   $('#categoryNow').textContent = source
     ? `Now: ${categoryLabel(category)}, ${SOURCE_TEXT[source] ?? 'automatic'}.`
     : 'Not recognised yet, so it is in Other. Pick where it belongs.';
-  $('#categoryPicks').innerHTML = CATEGORIES.map(([id, label]) => `<button type="button" class="cat-${esc(id)}" data-pick="${esc(id)}" aria-pressed="${id === category && source ? 'true' : 'false'}"><i></i><span>${esc(label)}${id === 'investments' || id === 'transfers' ? '<small>not spending</small>' : ''}</span></button>`).join('');
+  $('#categoryPicks').innerHTML = CATEGORIES.map(([id, label]) => `<button type="button" class="cat-${esc(id)}" data-pick="${esc(id)}" aria-pressed="${id === category && source ? 'true' : 'false'}"><i></i><span>${esc(label)}${KEPT_APART.has(id) ? '<small>not spending</small>' : ''}</span></button>`).join('');
   $('#categoryScope').hidden = !tx;
   setCategoryScope(tx && source === 'once' ? 'one' : 'merchant');
   $('#categoryError').textContent = '';

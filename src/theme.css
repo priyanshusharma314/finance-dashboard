@@ -680,7 +680,8 @@ dialog::backdrop { background: rgba(4, 6, 14, .6); backdrop-filter: blur(6px); a
 .cat-entertainment { --c: #f2d36b; }
 .cat-other { --c: #8a93ad; }
 .cat-investments { --c: #63c99d; }
-.cat-transfers { --c: #a3abc3; }
+.cat-transfers { --c: #d97b6c; }
+.cat-self { --c: #a3abc3; }
 .cat-cardbill { --c: #737d9c; }
 i[class*="cat-"] { background: var(--c); }
 .donut circle.seg[class*="cat-"] { stroke: var(--c); }

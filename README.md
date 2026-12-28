@@ -130,7 +130,7 @@ Tap a payment's name in the Transactions list to give it a **note** (up to 140 c
 **Set cash in hand** under My accounts takes the cash you have right now (`lib/wealth.js`, key `dhan:cash`). From that moment Kosh keeps the figure current and counts it in your net worth:
 
 - **Cash payments you add** after that take from it, and cash you record as received adds to it.
-- **Cash taken out of the bank** after that (an alert naming an ATM or a cash withdrawal) adds to it, and is filed under Transfers instead of spending, so the cash you then spend is not counted twice. Withdrawals from before you set the balance stay as they were.
+- **Cash taken out of the bank** after that (an alert naming an ATM or a cash withdrawal) adds to it, and is filed under Self transfers instead of spending, so the cash you then spend is not counted twice. Withdrawals from before you set the balance stay as they were.
 - **A cash payment dated before you counted** does not change the balance: the count already reflects it.
 - **Recount cash** any time to correct it; **Stop keeping it** goes back to no balance, and withdrawals are filed as before.
 
@@ -152,7 +152,7 @@ HDFC-style ATM alerts ("Rs.2000 withdrawn from HDFC Bank Card x1234 at ATM ...")
 
 ### Spending categories
 
-Every payment gets a category (Food & dining, Groceries, Travel, Bills, Rent & home, Shopping, Subscriptions, Health, Entertainment, Other). **Investments** (Groww, mutual funds, brokers) and **Transfers** (money sent to people) are kept apart and not counted as spending; card bill payments never are.
+Every payment gets a category (Food & dining, Groceries, Travel, Bills, Rent & home, Shopping, Subscriptions, Health, Entertainment, Transfers, Other). **Transfers** (money sent to people) count as spending. **Investments** (Groww, mutual funds, brokers) and **Self transfers** are kept apart and not counted as spending; card bill payments never are. A Self transfer is money that only moved: a debit matched by the same amount arriving in another of your accounts within two days, a transfer the bank marks as SELF or own account, or cash taken out while you keep a cash balance. If a transfer to your own account elsewhere is counted as spending (Kosh can't see the other account), pick Self transfers for it.
 
 - **Rules first:** common Indian merchants are recognised by name (`lib/categories.js`).
 - **Your fixes win:** tap a payment's category tag to change it. The choice applies to every payment to that merchant, past and future; "Use automatic" undoes it. From the Transactions list you can switch the box to **Only this payment**, which files just that one (stored by payment id in `dhan:categories:tx`) and wins over the merchant's category. Choices are stored per merchant name in `dhan:categories:overrides`.
@@ -198,7 +198,8 @@ In the side column (`lib/alerts.js`, part of `GET /api/dashboard`), worked out f
 
 On Monday morning the daily run (`api/daily-digest.js`, 07:30 IST) also sends last week's summary through the Kosh bot (`lib/weekly.js`): spending from Monday to Sunday against the week before, the top three categories, the biggest payment, money in, and what was kept apart from spending. It is sent once a week.
 
-- **Delivery follows the bot's alert rules** (`lib/whatsapp.js`): a normal message if you wrote to the bot in the last 24 hours, the approved template if `WHATSAPP_ALERT_TEMPLATE` is set, and otherwise it waits and arrives ahead of the bot's next reply to you.
+- **Delivery** (`lib/whatsapp.js`): a normal message if you wrote to the bot in the last 24 hours; otherwise it waits and arrives ahead of the bot's next reply to you.
+- **To get it straight away every Monday,** create a second message template in WhatsApp Manager with one variable in the middle of its body, for example `Here is your Kosh weekly summary. {{1}} Open your Kosh dashboard for details.`, wait for approval, and set `WHATSAPP_WEEKLY_TEMPLATE` to its name (and `WHATSAPP_WEEKLY_TEMPLATE_LANG` if its language code differs from the alert template's). The summary never uses `WHATSAPP_ALERT_TEMPLATE`: that template's wording is about international funds.
 - **On request:** send the bot "weekly summary", or ask the same in Ask Kosh.
 - **Checking it:** `/api/daily-digest?weekly=preview` (with the cron secret) returns the text without sending; `?weekly=1` sends it on any day.
 
