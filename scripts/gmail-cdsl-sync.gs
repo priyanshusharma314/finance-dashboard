@@ -22,7 +22,8 @@
  *        CAS_QUERY   optional Gmail search for the CAS emails, if CAS_QUERY below doesn't find them
  *                    (run listCasEmails to check)
  *        CARD_QUERY  optional Gmail search for credit card alerts (run listCardEmails to check)
- *        CARD_STATEMENT_QUERY  optional Gmail search for SBI Card / ICICI credit card statement emails
+ *        CARD_STATEMENT_QUERY  optional Gmail search for credit card statement emails (SBI Card, ICICI,
+ *                    and Google Pay's "New bill from … Credit Card" notices)
  *   2. Run setup() once and approve the permissions. It processes your past emails (in batches)
  *      and schedules syncAll() to run every hour.
  */
@@ -40,10 +41,10 @@ const CAS_FIRST_RUN = 'newer_than:1y'; // the latest CAS is the one that counts;
 // and RBL formats and skips other emails the search happens to match. Override with the CARD_QUERY property.
 const CARD_QUERY = '{"spent on your SBI Credit Card ending" subject:"spent on credit card" subject:"Transaction alert for your ICICI Bank Credit Card" "on RBL Bank credit card" subject:"Your RBL Bank Credit Card has just been"}';
 const CARD_FIRST_RUN = 'newer_than:6m';
-// SBI Card's and ICICI's monthly credit card statement emails: the total amount due resets what the
-// dashboard says you owe.
+// SBI Card's and ICICI's monthly credit card statement emails, and Google Pay's "New bill from … Credit
+// Card" notices (read for Axis and RBL cards): the total amount due resets what the dashboard says you owe.
 // Override with the CARD_STATEMENT_QUERY property.
-const CARD_STATEMENT_QUERY = '{"monthly statement of your SBI Credit Card" subject:"ICICI Bank Credit Card Statement for the period"}';
+const CARD_STATEMENT_QUERY = '{"monthly statement of your SBI Credit Card" subject:"ICICI Bank Credit Card Statement for the period" ("New bill from" "Bill Amount" "Due Date" "Credit Card")}';
 const MAX_CARD_EMAILS_PER_RUN = 100;
 
 function setup() {
