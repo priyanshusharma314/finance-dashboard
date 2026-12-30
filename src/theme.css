@@ -1001,11 +1001,12 @@ button.cat-tag:active { transform: scale(.94); }
 }
 .intl-panel .watch-total b { font-size: 46px; line-height: .95; letter-spacing: -.04em; }
 .intl-panel .watch-total span { color: var(--accent-edge); opacity: .8; }
-.intl-news { display: grid; gap: 6px; margin-bottom: 14px; }
+.intl-news { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-bottom: 14px; }
 .intl-news:empty { display: none; }
 .intl-news p { display: flex; align-items: baseline; gap: 10px; padding: 9px 12px; border-radius: 12px; font-size: 13px; background: linear-gradient(90deg, rgba(214, 183, 122, .2), rgba(214, 183, 122, .05)); border: 1px solid rgba(214, 183, 122, .3); }
 .intl-news b { flex: none; font: 600 10px var(--label); letter-spacing: .08em; text-transform: uppercase; color: var(--accent-edge); }
-.intl-news span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The fund's whole name, on as many lines as it needs. */
+.intl-news span { min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
 .intl-news p.closed { background: none; border-color: var(--line); }
 .intl-news p.closed b { color: var(--muted); }
 .intl-news p.quiet { background: none; border: 0; padding: 0; color: var(--muted); font-size: 12.5px; }
